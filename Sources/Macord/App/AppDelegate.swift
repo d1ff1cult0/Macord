@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Voice.shared.start()
         Ringer.shared.start()
         TestConsole.start()
-        Store.shared.onLoggedOut = { Voice.shared.leave(); Navigator.end(); Notifier.updateBadge(); LoginWindow.show("You're logged out.") }
+        Store.shared.onLoggedOut = { why in Voice.shared.leave(); Navigator.end(); Notifier.updateBadge(); LoginWindow.show(why) }
         Store.shared.onInteraction = { name, d in
             if name == "INTERACTION_MODAL_CREATE", let c = Navigator.shared?.channel { ModalSheet(d, c).present(in: Navigator.shared?.window) }
             if name == "INTERACTION_FAILURE" { Alert.show("The app didn't respond", "Try again in a moment.") }

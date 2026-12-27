@@ -126,6 +126,7 @@ final class Gateway: NSObject, URLSessionWebSocketDelegate {
 
     private func dropped(code: Int = 0) {
         guard active else { return }
+        log.notice("gateway closed: \(code)")
         close(code: .goingAway)
         if code == 4004 {
             active = false

@@ -111,7 +111,7 @@ final class Store {
     var onNotify: ((Message, Channel) -> Void)?
     var onVoiceEvent: ((String, JSON) -> Void)?
     var onInteraction: ((String, JSON) -> Void)?
-    var onLoggedOut: (() -> Void)?
+    var onLoggedOut: ((String) -> Void)?
 
     // MARK: Observing
 
@@ -131,7 +131,7 @@ final class Store {
 
     private init() {
         gateway.onState = { [unowned self] s in connection = s; emit(.connection) }
-        gateway.onAuthenticationFailed = { [unowned self] in logOut(revoke: false) }
+        gateway.onAuthenticationFailed = { [unowned self] in logOut(revoke: false, because: "Discord's gateway didn't accept this login (4004).") }
         gateway.presence = { [unowned self] in presencePayload() }
         gateway.onEvent = { [unowned self] name, d in
             if name == "READY" {
@@ -141,7 +141,7 @@ final class Store {
                 DispatchQueue.main.async { self.handle(name, d) }
             }
         }
-        API.shared.onUnauthorized = { [unowned self] in logOut(revoke: false) }
+        API.shared.onUnauthorized = { [unowned self] why in logOut(revoke: false, because: why) }
     }
 
     func logIn(token: String) {
@@ -149,7 +149,7 @@ final class Store {
         gateway.connect(token: token)
     }
 
-    func logOut(revoke: Bool) {
+    func logOut(revoke: Bool, because why: String = "You're logged out.") {
         guard API.shared.token != nil else { return }
         if revoke { API.shared.post("/auth/logout", ["provider": NSNull(), "voip_provider": NSNull()]) }
         API.shared.token = nil
@@ -158,7 +158,7 @@ final class Store {
         isReady = false
         apply(Snapshot(.null), announce: false)
         logs = [:]; logOrder = []; presences = [:]; calls = [:]; typing = [:]; memberLists = [:]
-        onLoggedOut?()
+        onLoggedOut?(why)
     }
 
     /// Everything READY carries, built off the main thread and swapped in at once.

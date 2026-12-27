@@ -1,10 +1,13 @@
 import AppKit
 import CoreImage
 import CryptoKit
+import OSLog
 import WebKit
 
 // Signs in and hands the result to Macord over a pipe. Runs as its own process so that WebKit's
 // memory goes away with it. Prints "token …" or "error …" on standard output and quits.
+
+let log = Logger(subsystem: "io.github.d1ff1cult0.macord", category: "login")
 
 /// The token must only ever travel to the app that started us, not to a terminal or a file.
 var output = stat()
@@ -28,12 +31,29 @@ final class WebLogin: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         let c = WKWebViewConfiguration()
         // Nothing stays on disk: no cookies, no cache.
         c.websiteDataStore = .nonPersistent()
-        // Once you've signed in, the page starts sending its token with every request. That's when we're done.
+        // Once you've signed in, the page starts sending its token to Discord's API. It also sends
+        // other things in the same header, to other places, so look at where each one goes.
         let script = """
         (() => {
-          const original = XMLHttpRequest.prototype.setRequestHeader;
+          const report = (url, value) => {
+            try {
+              const u = new URL(url, location.href);
+              if (value && u.protocol === "https:" && u.host === "discord.com" && u.pathname.startsWith("/api/"))
+                window.webkit.messageHandlers.token.postMessage([String(value), u.pathname]);
+            } catch (e) {}
+          };
+          const open = XMLHttpRequest.prototype.open, header = XMLHttpRequest.prototype.setRequestHeader, targets = new WeakMap();
+          XMLHttpRequest.prototype.open = function (method, url) { targets.set(this, url); return open.apply(this, arguments); };
           XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
-            if (name.toLowerCase() === "authorization" && value) window.webkit.messageHandlers.token.postMessage(String(value));
+            if (String(name).toLowerCase() === "authorization") report(targets.get(this), value);
+            return header.apply(this, arguments);
+          };
+          const original = window.fetch;
+          window.fetch = function (input, init) {
+            try {
+              const h = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
+              if (h.has("authorization")) report(input instanceof Request ? input.url : input, h.get("authorization"));
+            } catch (e) {}
             return original.apply(this, arguments);
           };
         })();
@@ -50,9 +70,28 @@ final class WebLogin: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         web.load(URLRequest(url: URL(string: "https://discord.com/login")!))
     }
 
+    private var tried: Set<String> = []
+
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "https", m.frameInfo.securityOrigin.host == "discord.com", let t = m.body as? String, t.count > 20 else { return }
-        finish("token " + t)
+        guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "https", m.frameInfo.securityOrigin.host == "discord.com",
+              let parts = m.body as? [String], parts.count == 2, parts[0].count > 20, tried.insert(parts[0]).inserted else { return }
+        check(parts[0], seenAt: parts[1])
+    }
+
+    /// Only a value that Discord recognises as a login counts. Anything else is ignored, and we keep waiting.
+    private func check(_ t: String, seenAt path: String, attempt: Int = 0) {
+        var r = URLRequest(url: URL(string: "https://discord.com/api/v9/users/@me")!)
+        r.setValue(t, forHTTPHeaderField: "Authorization")
+        r.setValue("Macord (macOS; arm64)", forHTTPHeaderField: "User-Agent")
+        URLSession(configuration: .ephemeral).dataTask(with: r) { [weak self] _, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            // Its shape and Discord's verdict, never the value itself.
+            log.notice("candidate from \(path, privacy: .public): \(t.count) characters, status \(status)")
+            DispatchQueue.main.async {
+                if status == 200 { finish("token " + t) }
+                if status != 401, attempt < 5 { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self?.check(t, seenAt: path, attempt: attempt + 1) } }
+            }
+        }.resume()
     }
 
     /// The page may only be discord.com; links elsewhere open in the browser.

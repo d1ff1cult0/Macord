@@ -1,4 +1,8 @@
 import Foundation
+import OSLog
+
+/// What went wrong with the connection. Never names, messages or tokens.
+let log = Logger(subsystem: "io.github.d1ff1cult0.macord", category: "connection")
 
 /// Where Macord connects. Overridable so the app can run against the local mock server.
 enum Endpoint {
@@ -49,7 +53,7 @@ final class API: NSObject {
     static let shared = API()
     var token: String?
     /// Called when Discord says the token is no longer good.
-    var onUnauthorized: (() -> Void)?
+    var onUnauthorized: ((String) -> Void)?
 
     private lazy var session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -96,11 +100,34 @@ final class API: NSObject {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.send(method, path, query: query, body: body, attempt: attempt + 1, then) }
                     return
                 }
-                if status == 401, self.token != nil { self.onUnauthorized?() }
+                if status == 401 { self.doubt("\(method) \(API.anonymous(path))", json["code"].int) }
                 then(Response(status: status, json: json))
             }
         }.resume()
     }
+
+    private var doubting = false
+    /// Discord also answers 401 when it wants two-factor, or doesn't let this kind of login do something.
+    /// Only when it doesn't even recognise who we are has the login really ended.
+    func doubt(_ what: String, _ code: Int?) {
+        log.notice("401 from \(what, privacy: .public), code \(code ?? 0)")
+        guard let token, !doubting else { return }
+        doubting = true
+        var r = URLRequest(url: URL(string: Endpoint.api + "/users/@me")!)
+        r.setValue(token, forHTTPHeaderField: "Authorization")
+        session.dataTask(with: r) { [weak self] _, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            log.notice("checking the login: status \(status)")
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.doubting = false
+                if status == 401, self.token == token { self.onUnauthorized?("Discord no longer accepts this login (\(what)).") }
+            }
+        }.resume()
+    }
+
+    /// A path without the ids in it, for the log.
+    static func anonymous(_ path: String) -> String { path.split(separator: "/").map { $0.contains { $0.isNumber } && $0.count > 8 ? "…" : String($0) }.joined(separator: "/") }
 
     /// Streams a file straight from disk to Discord's storage, so big uploads never sit in memory.
     func upload(_ file: URL, to destination: String, progress: @escaping (Double) -> Void, _ then: @escaping (Bool) -> Void) -> URLSessionTask {
