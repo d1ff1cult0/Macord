@@ -227,6 +227,13 @@ enum Actions {
     static func kick(_ g: Guild, _ user: Snowflake) { api.delete("/guilds/\(g.id)/members/\(user)", report("Couldn't kick this person")) }
     static func ban(_ g: Guild, _ user: Snowflake) { api.put("/guilds/\(g.id)/bans/\(user)", ["delete_message_seconds": 0], report("Couldn't ban this person")) }
 
+    static func stage(_ g: Guild, _ c: Channel, _ user: Snowflake, speaks: Bool) { api.patch("/guilds/\(g.id)/voice-states/\(user)", ["channel_id": String(c.id), "suppress": !speaks] as [String: Any], report("That didn't work")) }
+    /// Starts a stage, or says what it's about now.
+    static func stage(_ c: Channel, topic: String, live: Bool) {
+        if live { api.patch("/stage-instances/\(c.id)", ["topic": topic], report("Couldn't change the topic")) } else { api.post("/stage-instances", ["channel_id": String(c.id), "topic": topic, "privacy_level": 2] as [String: Any], report("Couldn't start the stage")) }
+    }
+    static func endStage(_ c: Channel) { api.delete("/stage-instances/\(c.id)", report("Couldn't end the stage")) }
+
     static func copy(_ s: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string) }
 
     static func link(_ m: Message) -> String { "https://discord.com/channels/\(store.channels[m.channelID].map { $0.guildID == 0 ? "@me" : String($0.guildID) } ?? "@me")/\(m.channelID)/\(m.id)" }

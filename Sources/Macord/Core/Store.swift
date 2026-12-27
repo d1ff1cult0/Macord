@@ -4,11 +4,14 @@ enum Permission {
     static let invite: UInt64 = 1 << 0, kick: UInt64 = 1 << 1, ban: UInt64 = 1 << 2, administrator: UInt64 = 1 << 3
     static let manageChannels: UInt64 = 1 << 4, manageGuild: UInt64 = 1 << 5, addReactions: UInt64 = 1 << 6, stream: UInt64 = 1 << 9
     static let view: UInt64 = 1 << 10, send: UInt64 = 1 << 11, manageMessages: UInt64 = 1 << 13, embed: UInt64 = 1 << 14
-    static let attach: UInt64 = 1 << 15, history: UInt64 = 1 << 16, everyone: UInt64 = 1 << 17, externalEmoji: UInt64 = 1 << 18
+    static let attach: UInt64 = 1 << 15, history: UInt64 = 1 << 16, everyone: UInt64 = 1 << 17, externalEmoji: UInt64 = 1 << 18, askToSpeak: UInt64 = 1 << 32
     static let connect: UInt64 = 1 << 20, speak: UInt64 = 1 << 21, muteMembers: UInt64 = 1 << 22, deafenMembers: UInt64 = 1 << 23
     static let moveMembers: UInt64 = 1 << 24, changeNickname: UInt64 = 1 << 26, manageNicknames: UInt64 = 1 << 27, manageRoles: UInt64 = 1 << 28
     static let manageThreads: UInt64 = 1 << 34, publicThreads: UInt64 = 1 << 35, sendInThreads: UInt64 = 1 << 38, moderate: UInt64 = 1 << 40
     static let voiceMessages: UInt64 = 1 << 46, polls: UInt64 = 1 << 49, pin: UInt64 = 1 << 51
+    static let viewAuditLog: UInt64 = 1 << 7, manageExpressions: UInt64 = 1 << 30, createExpressions: UInt64 = 1 << 43, soundboard: UInt64 = 1 << 42
+    /// What it takes to run a stage.
+    static let stage = manageChannels | muteMembers | moveMembers
     static let all = UInt64.max
 }
 
@@ -1020,7 +1023,7 @@ final class Store {
             g.roles.removeAll { $0.id == d["role_id"].id }
             g.invalidatePermissions()
             emit(.guild(g.id))
-        case "GUILD_EMOJIS_UPDATE": guilds[d["guild_id"].id]?.emojis = d["emojis"].map(Emoji.init)
+        case "GUILD_EMOJIS_UPDATE": guilds[d["guild_id"].id]?.emojis = d["emojis"].map(Emoji.init); emit(.guild(d["guild_id"].id))
         case "GUILD_STICKERS_UPDATE": guilds[d["guild_id"].id]?.stickers = d["stickers"].map(Sticker.init)
         case "GUILD_MEMBER_UPDATE", "GUILD_MEMBER_ADD":
             guard let g = guilds[d["guild_id"].id] else { return }
@@ -1118,6 +1121,12 @@ final class Store {
             if d["updated_voice_states"].count + d["removed_voice_states"].count > 0 { emit(.voice(guild: g.id)) }
 
         case "VOICE_STATE_UPDATE": voiceState(d)
+        case "VOICE_CHANNEL_EFFECT_SEND": Soundboard.shared.heard(d)
+        case "GUILD_SOUNDBOARD_SOUND_CREATE", "GUILD_SOUNDBOARD_SOUND_UPDATE", "GUILD_SOUNDBOARD_SOUND_DELETE", "GUILD_SOUNDBOARD_SOUNDS_UPDATE": Soundboard.shared.changed(d["guild_id"].id)
+        case "STAGE_INSTANCE_CREATE", "STAGE_INSTANCE_UPDATE", "STAGE_INSTANCE_DELETE":
+            guard let g = guilds[d["guild_id"].id] else { return }
+            g.stages[d["channel_id"].id] = name == "STAGE_INSTANCE_DELETE" ? nil : d["topic"].text
+            emit(.voice(guild: g.id))
         case "VOICE_SERVER_UPDATE", "STREAM_CREATE", "STREAM_SERVER_UPDATE", "STREAM_UPDATE", "STREAM_DELETE": onVoiceEvent?(name, d)
         case "CALL_CREATE", "CALL_UPDATE":
             let id = d["channel_id"].id

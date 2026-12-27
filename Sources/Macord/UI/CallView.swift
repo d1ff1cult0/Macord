@@ -8,7 +8,7 @@ final class CallView: NSView {
     private let controls = NSStackView()
     private let status = NSTextField(labelWithString: "")
     private var join: TextButton!
-    private var mic: IconButton!, ears: IconButton!, camera: IconButton!, share: IconButton!, leave: IconButton!
+    private var mic: IconButton!, ears: IconButton!, camera: IconButton!, share: IconButton!, sounds: IconButton!, hand: IconButton!, stage: IconButton!, leave: IconButton!
     /// The picture that fills the view, after a click on it.
     private var focus: Voice.Picture?
 
@@ -24,12 +24,15 @@ final class CallView: NSView {
         ears = round("headphones", "Deafen") { Voice.shared.toggleDeafen() }
         camera = round("video.fill", "Turn On Camera") { Voice.shared.toggleCamera() }
         share = round("rectangle.inset.filled.and.person.filled", "Share Your Screen") { Voice.shared.toggleShare() }
+        sounds = round("speaker.wave.2.bubble.fill", "Soundboard") { [weak self] in if let self, let c = self.channel { SoundboardView.show(for: c, from: self.sounds) } }
+        hand = round("hand.raised.fill", "Ask to Speak") { [weak self] in self?.handPressed() }
+        stage = round("dot.radiowaves.left.and.right", "Stage") { [weak self] in self?.stagePressed() }
         leave = round("phone.down.fill", "Leave") { Voice.shared.leave() }
         leave.bezelColor = Theme.danger
         leave.contentTintColor = .white
         controls.spacing = 10
-        controls.frame = CGRect(x: 0, y: 0, width: 400, height: 44)
-        [join, mic, ears, camera, share, leave].forEach(controls.addArrangedSubview)
+        controls.frame = CGRect(x: 0, y: 0, width: 500, height: 44)
+        [join, mic, ears, camera, share, sounds, hand, stage, leave].forEach(controls.addArrangedSubview)
         status.font = Theme.font(-2)
         status.textColor = Theme.secondary
         status.alignment = .center
@@ -65,11 +68,34 @@ final class CallView: NSView {
         ears.set(v.deafened ? "headphones.slash" : "headphones", v.deafened ? "Undeafen" : "Deafen", tint: v.deafened ? Theme.danger : Theme.text, size: 16)
         camera.set(v.camera == nil ? "video.fill" : "video.slash.fill", v.camera == nil ? "Turn On Camera" : "Turn Off Camera", tint: v.camera == nil ? Theme.text : .systemGreen, size: 16)
         share.set("rectangle.inset.filled.and.person.filled", v.isSharing ? "Stop Sharing" : "Share Your Screen", tint: v.isSharing ? .systemGreen : Theme.text, size: 16)
-        let people = Store.shared.occupants(c)
+        let onStage = c.type == .stage, place = v.place, mayRun = Store.shared.can(Permission.stage, in: c)
+        sounds.isHidden = !inside || onStage || c.guildID == 0 || !Store.shared.can(Permission.soundboard, in: c)
+        stage.isHidden = !onStage || !mayRun
+        hand.isHidden = !inside || !onStage
+        if onStage {
+            let live = Store.shared.guilds[c.guildID]?.stages[c.id] != nil
+            stage.set("dot.radiowaves.left.and.right", live ? "Topic and Ending" : "Start the Stage", tint: live ? .systemGreen : Theme.text, size: 16)
+            switch place {
+            case .speaker: hand.set("arrow.down.circle.fill", "Move to the Audience", tint: Theme.text, size: 16)
+            case .asking: hand.set("hand.raised.slash.fill", "Lower Your Hand", tint: .systemGreen, size: 16)
+            case .invited: hand.set("mic.badge.plus", "Start Speaking", tint: .systemGreen, size: 16)
+            case .audience: mayRun ? hand.set("mic.badge.plus", "Start Speaking", tint: Theme.text, size: 16) : hand.set("hand.raised.fill", "Ask to Speak", tint: Theme.text, size: 16)
+            }
+            hand.isEnabled = place != .audience || mayRun || Store.shared.can(Permission.askToSpeak, in: c)
+            // The audience can't be heard or seen.
+            for b in [mic!, camera!, share!] where place != .speaker { b.isHidden = true }
+        }
+        var people = Store.shared.occupants(c)
+        if onStage { people = people.filter { !$0.state.suppress } + people.filter { $0.state.suppress && $0.state.raised } + people.filter { $0.state.suppress && !$0.state.raised } }
         var text = inside ? v.stateText : people.isEmpty ? "Nobody is here yet" : ""
         if inside, v.isConnected {
             if v.isPrivate { text += " · End-to-end encrypted" }
             if v.isSharing { text += v.viewers == 0 ? " · Sharing your screen" : " · \(v.viewers) watching your screen" }
+        }
+        if onStage {
+            let listening = people.filter { $0.state.suppress }.count
+            if let t = Store.shared.guilds[c.guildID]?.stages[c.id], !t.isEmpty { text = "“\(t)”" + (text.isEmpty ? "" : " · " + text) }
+            if !people.isEmpty { text += "\(text.isEmpty ? "" : " · ")\(people.count - listening) speaking, \(listening) listening" }
         }
         status.stringValue = text
         status.toolTip = v.code.map { "Verification code, the same for everybody here:\n" + $0 }
@@ -96,6 +122,27 @@ final class CallView: NSView {
         needsLayout = true
     }
     private var tall = false
+
+    private func handPressed() {
+        guard let c = channel else { return }
+        let v = Voice.shared
+        switch v.place {
+        case .speaker: v.speak(false)
+        case .asking: v.raiseHand(false)
+        case .invited: v.speak(true)
+        case .audience: if Store.shared.can(Permission.stage, in: c) { v.speak(true) } else { v.raiseHand(true) }
+        }
+    }
+
+    private func stagePressed() {
+        guard let c = channel else { return }
+        let topic = Store.shared.guilds[c.guildID]?.stages[c.id]
+        let ask = { Alert.ask(topic == nil ? "Start the stage" : "Change the topic", "What is it about?", value: topic ?? "", button: topic == nil ? "Start" : "Save") { t in if !t.isEmpty { Actions.stage(c, topic: t, live: topic != nil) } } }
+        guard topic != nil else { ask(); return }
+        NSMenu.of([MenuItem("Change Topic…", "pencil") { ask() }, MenuItem("End Stage…", "stop.circle", danger: true) {
+            Alert.confirm("End this stage?", "Everyone in the audience leaves the channel.", "End Stage") { Actions.endStage(c) }
+        }]).popUp(positioning: nil, at: CGPoint(x: 0, y: stage.bounds.maxY + 4), in: stage)
+    }
 
     override func layout() {
         super.layout()
@@ -192,6 +239,7 @@ final class CallView: NSView {
             if shared { Theme.draw(symbol: "display", in: CGRect(x: x, y: bounds.height - 22, width: 16, height: 16), size: 9, color: Theme.danger); x += 19 }
             if !shared, v.selfMute || v.mute { Theme.draw(symbol: "mic.slash.fill", in: CGRect(x: x, y: bounds.height - 22, width: 14, height: 16), size: 9, color: Theme.danger); x += 17 }
             if !shared, v.selfDeaf || v.deaf { Theme.draw(symbol: "headphones.slash", in: CGRect(x: x, y: bounds.height - 22, width: 14, height: 16), size: 9, color: Theme.danger); x += 17 }
+            if c.type == .stage, !shared, v.suppress { Theme.draw(symbol: v.raised ? "hand.raised.fill" : "ear", in: CGRect(x: x, y: bounds.height - 22, width: 14, height: 16), size: 9, color: v.raised ? .systemGreen : Theme.secondary); x += 17 }
             let name = Store.shared.name(u, in: c.guildID)
             (shared ? name + "’s screen" : name).draw(in: CGRect(x: x, y: bounds.height - 22, width: bounds.width - x - 8, height: 16), Theme.font(-2.5, .medium), Theme.text, align: x == 8 ? .center : .left)
         }

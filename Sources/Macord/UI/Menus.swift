@@ -35,7 +35,9 @@ enum Menus {
         } else if c.guildID != 0 {
             items.append(.separator())
             if s.can(Permission.invite, in: c) { items.append(MenuItem("Copy Invite Link", "person.badge.plus") { Actions.createInvite(c) { Actions.copy($0); Alert.show("Invite copied", "\($0)\nIt works for 7 days.") } }) }
-            if s.can(Permission.manageChannels, in: c) { items += [MenuItem("Edit Channel…", "slider.horizontal.3") { ChannelEditor(c).present(in: nil) }, delete(c)] }
+            if s.can(Permission.manageChannels, in: c) { items += [MenuItem("Edit Channel…", "slider.horizontal.3") { ChannelEditor(c).present(in: nil) }] }
+            if s.can(Permission.manageRoles, in: c) { items.append(MenuItem("Permissions…", "lock") { ChannelRights(c)?.present(in: nil) }) }
+            if s.can(Permission.manageChannels, in: c) { items.append(delete(c)) }
         }
         items += [.separator(), MenuItem("Copy Link", "link") { Actions.copy("https://discord.com/channels/\(c.guildID == 0 ? "@me" : String(c.guildID))/\(c.id)") }, MenuItem("Copy Channel ID", "number") { Actions.copy(String(c.id)) }]
         if c.type.isPrivate {
@@ -54,7 +56,7 @@ enum Menus {
     static func category(_ c: Channel) -> NSMenu {
         let inside = s.guilds[c.guildID]?.channels.filter { $0.parentID == c.id && s.isVisible($0) } ?? []
         var items: [NSMenuItem?] = [MenuItem("Mark as Read", "checkmark") { s.acknowledge(all: inside) }, muting(s.isMuted(c)) { s.mute(c, $0, for: $1) }]
-        if s.can(Permission.manageChannels, in: c) { items += [.separator(), MenuItem("New Channel…", "plus") { ChannelEditor(new: c.guildID, in: c.id).present(in: nil) }, MenuItem("Rename…", "pencil") { rename(c) }, delete(c)] }
+        if s.can(Permission.manageChannels, in: c) { items += [.separator(), MenuItem("New Channel…", "plus") { ChannelEditor(new: c.guildID, in: c.id).present(in: nil) }, MenuItem("Rename…", "pencil") { rename(c) }, s.can(Permission.manageRoles, in: c) ? MenuItem("Permissions…", "lock") { ChannelRights(c)?.present(in: nil) } : nil, delete(c)] }
         items += [.separator(), MenuItem("Copy Category ID", "number") { Actions.copy(String(c.id)) }]
         return .of(items)
     }
@@ -77,7 +79,7 @@ enum Menus {
             items.append(MenuItem("Change Nickname…", "person.text.rectangle") { Alert.ask("Your nickname in \(g.name)", "Leave it empty to use your own name.", value: g.members[s.me.id]?.nick ?? "", button: "Save") { API.shared.patch("/guilds/\(g.id)/members/@me", ["nick": $0]) { if !$0.ok { Alert.show("Couldn't change your nickname", $0.problem) } } } })
         }
         if p & Permission.manageChannels != 0 { items += [MenuItem("New Channel…", "plus") { ChannelEditor(new: g.id, in: 0).present(in: nil) }, MenuItem("New Category…", "folder.badge.plus") { Alert.ask("New category", placeholder: "Name", button: "Create") { API.shared.post("/guilds/\(g.id)/channels", ["name": $0, "type": 4] as [String: Any]) { if !$0.ok { Alert.show("Couldn't create it", $0.problem) } } } }] }
-        if p & Permission.manageGuild != 0 { items.append(MenuItem("Rename Server…", "pencil") { Alert.ask("Rename server", value: g.name, button: "Save") { API.shared.patch("/guilds/\(g.id)", ["name": $0]) { if !$0.ok { Alert.show("Couldn't rename it", $0.problem) } } } }) }
+        if ServerSettings.available(g) { items.append(MenuItem("Server Settings…", "gearshape") { ServerSettings.show(g) }) }
         items += [.separator(), MenuItem("Copy Server ID", "number") { Actions.copy(String(g.id)) }]
         if g.ownerID != s.me.id { items += [.separator(), MenuItem("Leave Server…", "rectangle.portrait.and.arrow.right", danger: true) { Alert.confirm("Leave \(g.name)?", "You'll need an invite to come back.", "Leave") { Actions.leave(g) } }] }
         return .of(items)
@@ -124,6 +126,9 @@ enum Menus {
         if p & Permission.manageRoles != 0 {
             let roles = g.roles.filter { $0.id != g.id && !$0.managed && $0.position < mine }
             if !roles.isEmpty { items.append(MenuItem("Roles", "person.2.badge.gearshape", submenu: roles.map { r in MenuItem(r.name, on: held.contains(r.id)) { let path = "/guilds/\(g.id)/members/\(u.id)/roles/\(r.id)"; if held.contains(r.id) { API.shared.delete(path) } else { API.shared.put(path, nil) } } })) }
+        }
+        if let c = voice, c.type == .stage, let v = g.voice[u.id], s.can(Permission.muteMembers, in: c) {
+            items.append(v.suppress ? MenuItem("Invite to Speak", "mic") { Actions.stage(g, c, u.id, speaks: true) } : MenuItem("Move to Audience", "person.wave.2") { Actions.stage(g, c, u.id, speaks: false) })
         }
         if voice != nil, let v = g.voice[u.id] {
             if p & Permission.muteMembers != 0 { items.append(MenuItem(v.mute ? "Unmute in Server" : "Mute in Server", "mic.slash") { Actions.moderate(g, u.id, ["mute": !v.mute]) }) }

@@ -59,6 +59,8 @@ class FlatButton: NSButton {
     /// Stays lit while what it opens is showing.
     var isOn = false { didSet { if oldValue != isOn { needsDisplay = true; setAccessibilityValue(isOn ? 1 : 0) } } }
     var symbol: String? { didSet { if oldValue != symbol { needsDisplay = true; invalidateIntrinsicContentSize() } } }
+    /// In a column, where the pictures should line up.
+    var leading = false
     /// Without room the words go away, and the tooltip explains.
     var showsTitle = true { didSet { if oldValue != showsTitle { needsDisplay = true; invalidateIntrinsicContentSize() } } }
     var handler: () -> Void
@@ -118,7 +120,7 @@ class FlatButton: NSButton {
         let tw = words ? ceil((title as NSString).size(withAttributes: [.font: font!]).width) : 0
         let icon: CGFloat = symbol == nil ? 0 : 20, gap: CGFloat = tw > 0 && icon > 0 ? 5 : 0
         let room = min(tw, r.width - icon - gap - 8)
-        var x = r.midX - (icon + gap + room) / 2
+        var x = leading ? 10 : r.midX - (icon + gap + room) / 2
         if let symbol { Theme.draw(symbol: symbol, in: CGRect(x: x, y: r.minY, width: icon, height: r.height), size: 13, color: color); x += icon + gap }
         if words {
             let h = ceil(font!.ascender - font!.descender)

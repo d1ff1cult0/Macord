@@ -62,7 +62,7 @@ for g in 0..<serverCount {
             let voice = k >= 9, forum = k == 8
             let last = snowflake(Double(rng.next(400_000)), k)
             let topic = channelNames[(c * 9 + k) % channelNames.count]
-            let type = voice ? 2 : forum ? 15 : k == 7 ? 5 : 0
+            let type = voice ? (k == 10 && c == 1 ? 13 : 2) : forum ? 15 : k == 7 ? 5 : 0
             let name: String = voice ? voiceNames[(c + k) % 4] : forum ? "ideas" : topic
             var channel: Object = ["id": id, "type": type, "name": name, "position": k, "parent_id": cat, "nsfw": false, "rate_limit_per_user": k == 5 ? 10 : 0]
             channel["topic"] = "Everything about \(topic). Be kind, stay curious, and use threads for longer conversations."
@@ -189,6 +189,14 @@ func member(_ i: Int, _ gid: String) -> Object {
 
 func voiceState(_ i: Int, _ channel: String) -> Object { ["user_id": uid(i), "channel_id": channel, "session_id": "s\(i)", "self_mute": i % 2 == 0, "self_deaf": false, "mute": false, "deaf": false, "self_video": false, "suppress": false, "self_stream": i == 6] }
 
+/// One speaker, one raised hand and four listeners.
+let stageCrowd: [Object] = (9...14).map { (i: Int) -> Object in
+    var v = voiceState(i, "300000000000001111")
+    v["suppress"] = i > 9
+    if i == 10 { v["request_to_speak_timestamp"] = iso(Date()) }
+    return v
+}
+
 func ready() -> Object {
     var o: Object = ["v": 9, "user": me, "users": users, "session_id": "mock", "session_type": "normal", "resume_gateway_url": "ws://localhost:\(port)/gateway"]
     o["guilds"] = guilds
@@ -211,7 +219,7 @@ func ready() -> Object {
 func supplemental() -> Object {
     let voice = guilds.enumerated().map { (g: Int, o: Object) -> Object in
         let room = String(UInt64(o["id"] as! String)! + 1010)
-        return ["id": o["id"]!, "voice_states": g < 6 ? (5...8).map { voiceState($0, room) } : [Object]()]
+        return ["id": o["id"]!, "voice_states": (g < 6 ? (5...8).map { voiceState($0, room) } : [Object]()) + (g == 0 ? stageCrowd : [])]
     }
     let members = guilds.map { (g: Object) -> [Object] in
         (1...12).map { (i: Int) -> Object in
@@ -464,6 +472,8 @@ final class Connection {
             v["self_deaf"] = d["self_deaf"] ?? false
             v["self_video"] = d["self_video"] ?? false
             v["session_id"] = "mock"
+            // You start in the audience of a stage.
+            if let to = d["channel_id"] as? String, channelInfo[to]?["type"] as? Int == 13 { for (k, x) in stageState["0"] ?? ["suppress": true] { v[k] = x } } else { stageState = [:] }
             send(op: 0, v, event: "VOICE_STATE_UPDATE")
             let to = d["channel_id"] as? String
             if let to, to != room { send(op: 0, ["token": "t", "guild_id": d["guild_id"] ?? NSNull(), "channel_id": to, "endpoint": "localhost:8790"] as Object, event: "VOICE_SERVER_UPDATE") }
@@ -506,6 +516,7 @@ final class Connection {
     func route(_ method: String, _ path: String, _ q: [String: String], _ body: Object) -> (Int, Data, String) {
         func json(_ o: Any, _ s: Int = 200) -> (Int, Data, String) { (s, try! JSONSerialization.data(withJSONObject: o), "application/json") }
         let empty = (204, Data(), "application/json")
+        if path.hasPrefix("/cdn/soundboard-sounds/") { return (200, tone, "audio/wav") }
         if path.hasPrefix("/cdn/") {
             if path.hasSuffix(".pdf") { return (200, Data(count: 1000), "application/pdf") }
             let size = Int(q["size"] ?? "") ?? 128
@@ -586,6 +597,7 @@ final class Connection {
             return json(["threads": titles.enumerated().map { i, t in ["id": String(UInt64(p[1])! + UInt64(700 + i)), "type": 11, "name": t, "parent_id": p[1], "guild_id": channelGuild[p[1]] ?? "", "owner_id": uid(i + 1), "message_count": 4 + i * 3, "member_count": 3, "last_message_id": String(snowflake(Double(i) * 9000)), "thread_metadata": ["archived": false, "locked": false], "applied_tags": ["\(p[1])\(i % 2 + 1)"]] as Object },
                          "first_messages": titles.enumerated().map { i, t in var m = message(String(UInt64(p[1])! + UInt64(700 + i)), i, Double(i) * 9000 + 60); m["content"] = "I've been thinking about this for a while. Would anyone else use it?"; return m }, "has_more": false, "total_results": 6] as Object)
         }
+        if let r = manage(method, p, body) { return r }
         if p.count >= 3, p[0] == "guilds", p[2] == "messages" {
             let term = (q["content"] ?? "").lowercased()
             let channel = channelInfo.keys.sorted().first { channelGuild[$0] == p[1] }!
@@ -603,6 +615,122 @@ final class Connection {
         return method == "GET" ? json([Any]()) : empty
     }
 }
+
+/// Half a second of silence, as a sound for the soundboard.
+let tone: Data = {
+    var d = Data("RIFF".utf8)
+    func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+    func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+    u32(36 + 8000); d.append(Data("WAVEfmt ".utf8)); u32(16); u16(1); u16(1); u32(8000); u32(16000); u16(2); u16(16)
+    d.append(Data("data".utf8)); u32(8000); d.append(Data(count: 8000))
+    return d
+}()
+
+var sounds: [String: [Object]] = [:]
+var bans: [Object] = (20..<24).map { (i: Int) -> Object in
+    let why: Any = i % 2 == 0 ? "Kept posting adverts" : NSNull()
+    return ["user": users[i], "reason": why]
+}
+var invites: [Object] = (0..<4).map { (i: Int) -> Object in
+    let end: Any = i == 0 ? NSNull() : iso(Date(timeIntervalSinceNow: Double(i) * 90000))
+    let channel: Object = ["id": "1", "name": "general"]
+    return ["code": "mock\(i)x\(i * 7)", "uses": i * 3, "max_uses": i == 1 ? 10 : 0, "inviter": users[i + 1], "channel": channel, "expires_at": end]
+}
+
+/// What a server's managers do: settings, roles, emoji, sounds, invites, bans, the log and stages.
+func manage(_ method: String, _ p: [String], _ body: Object) -> (Int, Data, String)? {
+    func json(_ o: Any, _ s: Int = 200) -> (Int, Data, String) { (s, try! JSONSerialization.data(withJSONObject: o), "application/json") }
+    let empty = (204, Data(), "application/json")
+    if method != "GET", ["guilds", "stage-instances", "invites"].contains(p[0]) || p.count > 2 && (p[2] == "permissions" || p[2] == "send-soundboard-sound") { print("\(method) \(p.joined(separator: "/")) \(body.mapValues { "\($0)".prefix(60) })"); fflush(stdout) }
+    if p == ["soundboard-default-sounds"] { return json([("quack", "🦆"), ("airhorn", "🔊"), ("cricket", "🦗"), ("golf clap", "👏"), ("sad horn", "🎺"), ("ba dum tss", "🥁")].enumerated().map { (i: Int, s: (String, String)) -> Object in ["sound_id": String(i + 1), "name": s.0, "emoji_name": s.1, "volume": 1, "available": true] }) }
+    if p.count == 3, p[2] == "send-soundboard-sound" {
+        Connection.dispatch("VOICE_CHANNEL_EFFECT_SEND", ["channel_id": p[1], "guild_id": channelGuild[p[1]] ?? "", "user_id": myID, "sound_id": body["sound_id"]!, "sound_volume": 1] as Object)
+        return empty
+    }
+    if p.count == 4, p[0] == "channels", p[2] == "permissions", var c = channelInfo[p[1]] {
+        var l = (c["permission_overwrites"] as? [Object] ?? []).filter { $0["id"] as? String != p[3] }
+        if method == "PUT" { var o = body; o["id"] = p[3]; l.append(o) }
+        c["permission_overwrites"] = l
+        c["guild_id"] = channelGuild[p[1]]
+        channelInfo[p[1]] = c
+        Connection.dispatch("CHANNEL_UPDATE", c)
+        return empty
+    }
+    if p[0] == "stage-instances" {
+        let id = body["channel_id"] as? String ?? p.last!
+        Connection.dispatch(method == "POST" ? "STAGE_INSTANCE_CREATE" : method == "DELETE" ? "STAGE_INSTANCE_DELETE" : "STAGE_INSTANCE_UPDATE", ["channel_id": id, "guild_id": channelGuild[id] ?? "", "topic": body["topic"] ?? ""] as Object)
+        return empty
+    }
+    if p[0] == "invites", method == "DELETE" { invites.removeAll { $0["code"] as? String == p[1] }; return empty }
+    guard p[0] == "guilds", p.count >= 2, let g = guilds.firstIndex(where: { $0["id"] as? String == p[1] }) else { return nil }
+    var properties = guilds[g]["properties"] as! Object
+    if p.count == 2 {
+        if method == "PATCH" { for (k, v) in body where k != "icon" { properties[k] = v }; guilds[g]["properties"] = properties; Connection.dispatch("GUILD_UPDATE", properties) }
+        return json(properties)
+    }
+    switch p[2] {
+    case "roles":
+        var roles = guilds[g]["roles"] as! [Object]
+        if method == "POST" {
+            for i in roles.indices where i > 0 { roles[i]["position"] = (roles[i]["position"] as! Int) + 1 }
+            sent += 1
+            roles.append(["id": String(UInt64(p[1])! + 900 + UInt64(sent)), "name": body["name"]!, "color": 0, "position": 1, "permissions": "0", "hoist": false, "mentionable": false, "managed": false])
+            guilds[g]["roles"] = roles
+            Connection.dispatch("GUILD_ROLE_CREATE", ["guild_id": p[1], "role": roles.last!] as Object)
+            return json(roles.last!)
+        }
+        if p.count == 4, let i = roles.firstIndex(where: { $0["id"] as? String == p[3] }) {
+            if method == "DELETE" { roles.remove(at: i); Connection.dispatch("GUILD_ROLE_DELETE", ["guild_id": p[1], "role_id": p[3]]) } else { for (k, v) in body { roles[i][k] = v }; Connection.dispatch("GUILD_ROLE_UPDATE", ["guild_id": p[1], "role": roles[i]] as Object) }
+            guilds[g]["roles"] = roles
+            return empty
+        }
+        return json(roles)
+    case "soundboard-sounds":
+        var l = sounds[p[1]] ?? (0..<8).map { (i: Int) -> Object in
+            let names = ["hello there", "oh no", "drumroll", "wow", "bruh", "tada", "nope", "goal"]
+            let emoji: Any = i % 2 == 0 ? "🎉" : NSNull()
+            return ["sound_id": String(UInt64(p[1])! + UInt64(i)), "name": names[i], "emoji_name": emoji, "volume": 0.8, "available": true]
+        }
+        if method == "POST" { sent += 1; l.append(["sound_id": String(UInt64(p[1])! + 100 + UInt64(sent)), "name": body["name"]!, "volume": 1, "available": true]) }
+        if p.count == 4 { if method == "DELETE" { l.removeAll { $0["sound_id"] as? String == p[3] } } else if let i = l.firstIndex(where: { $0["sound_id"] as? String == p[3] }) { l[i]["name"] = body["name"] } }
+        sounds[p[1]] = l
+        return json(["items": l])
+    case "emojis":
+        var l = guilds[g]["emojis"] as! [Object]
+        if method == "POST" { sent += 1; l.append(["id": String(UInt64(p[1])! + 60_000 + UInt64(sent)), "name": body["name"]!, "animated": false, "available": true]) }
+        if p.count == 4 { if method == "DELETE" { l.removeAll { $0["id"] as? String == p[3] } } else if let i = l.firstIndex(where: { $0["id"] as? String == p[3] }) { l[i]["name"] = body["name"] } }
+        guilds[g]["emojis"] = l
+        Connection.dispatch("GUILD_EMOJIS_UPDATE", ["guild_id": p[1], "emojis": l] as Object)
+        return json(l)
+    case "invites": return json(invites)
+    case "bans":
+        if method == "DELETE" { bans.removeAll { ($0["user"] as! Object)["id"] as? String == p[3] } } else if method == "PUT" { bans.append(["user": users.first { $0["id"] as? String == p[3] }!, "reason": NSNull()]) }
+        return json(bans)
+    case "audit-logs":
+        let kinds = [31, 11, 25, 22, 72, 40, 60, 1, 27, 130]
+        return json(["users": Array(users.prefix(40)), "audit_log_entries": (0..<60).map { (i: Int) -> Object in
+            let k = kinds[i % 10]
+            let base = UInt64(p[1])!
+            let target: String = k == 31 ? String(base + 2) : k == 11 ? String(base + 1001) : uid(i % 30 + 6)
+            let changes: [Object] = k == 60 || k == 130 ? [["key": "name", "new_value": "party"]] : []
+            let why: Any = k == 22 ? "Adverts" : NSNull()
+            return ["id": String(snowflake(Double(i) * 5000, i)), "user_id": uid(i % 6), "target_id": target, "action_type": k, "changes": changes, "reason": why]
+        }])
+    case "voice-states":
+        let i = p[3] == "@me" ? 0 : users.firstIndex { $0["id"] as? String == p[3] } ?? 0
+        var v = voiceState(i, body["channel_id"] as! String)
+        v["guild_id"] = p[1]
+        v["session_id"] = i == 0 ? "mock" : "x"
+        var s = stageState["\(i)"] ?? ["suppress": true, "request_to_speak_timestamp": NSNull()]
+        for k in ["suppress", "request_to_speak_timestamp"] { if let x = body[k] { s[k] = x } }
+        stageState["\(i)"] = s
+        for (k, x) in s { v[k] = x }
+        Connection.dispatch("VOICE_STATE_UPDATE", v)
+        return empty
+    default: return nil
+    }
+}
+var stageState: [String: Object] = [:]
 
 let listener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: port)!)
 listener.newConnectionHandler = { Connection($0).start() }

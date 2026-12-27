@@ -334,6 +334,8 @@ final class Guild {
     var members: [Snowflake: Member] = [:]
     var voice: [Snowflake: VoiceState] = [:]
     var myPermissions: UInt64?
+    /// What stages that are live are about, by channel.
+    var stages: [Snowflake: String] = [:]
 
     init(_ j: JSON) {
         id = j["id"].id
@@ -343,6 +345,7 @@ final class Guild {
         threads = j["threads"].map { Channel($0, guild: id) }
         threads.forEach { $0.thread?.joined = true }
         for m in j["members"] { members[m["user"].exists ? m["user"]["id"].id : m["user_id"].id] = Member(m) }
+        for t in j["stage_instances"] { stages[t["channel_id"].id] = t["topic"].text }
         for v in j["voice_states"] { voice[v["user_id"].id] = VoiceState(v) }
     }
 
@@ -386,6 +389,8 @@ struct VoiceState {
     var channelID: Snowflake
     var sessionID: String
     var mute: Bool, deaf: Bool, selfMute: Bool, selfDeaf: Bool, video: Bool, stream: Bool, suppress: Bool
+    /// Wants to speak on a stage.
+    var raised: Bool
 
     init(_ j: JSON) {
         channelID = j["channel_id"].id
@@ -397,6 +402,7 @@ struct VoiceState {
         video = j["self_video"].bool
         stream = j["self_stream"].bool
         suppress = j["suppress"].bool
+        raised = j["request_to_speak_timestamp"].string != nil
     }
 }
 

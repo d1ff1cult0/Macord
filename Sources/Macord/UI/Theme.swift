@@ -148,11 +148,13 @@ final class IconButton: NSButton {
 
     /// The round buttons of a call.
     override var intrinsicContentSize: NSSize { disc ? NSSize(width: 44, height: 44) : super.intrinsicContentSize }
+    override var alignmentRectInsets: NSEdgeInsets { disc ? NSEdgeInsets() : super.alignmentRectInsets }
     override func draw(_ d: NSRect) {
         if disc {
+            let circle = NSBezierPath(ovalIn: bounds)
             (bezelColor ?? Theme.strongFill).setFill()
-            NSBezierPath(ovalIn: bounds).fill()
-            if isHighlighted { Theme.strongFill.setFill(); NSBezierPath(ovalIn: bounds).fill() }
+            circle.fill()
+            if isHighlighted { Theme.strongFill.setFill(); circle.fill() }
         }
         super.draw(d)
     }

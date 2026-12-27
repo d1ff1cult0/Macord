@@ -8,7 +8,7 @@ enum TestConsole {
         FileHandle.standardInput.readabilityHandler = { h in
             let d = h.availableData
             if d.isEmpty { h.readabilityHandler = nil; return }
-            for l in String(decoding: d, as: UTF8.self).split(separator: "\n") { DispatchQueue.main.async { run(l.split(separator: " ", maxSplits: 1).map(String.init)) } }
+            for l in String(decoding: d, as: UTF8.self).split(separator: "\n") { let c = l.split(separator: " ", maxSplits: 1).map(String.init); RunLoop.main.perform(inModes: [.common, .modalPanel]) { run(c) }; CFRunLoopWakeUp(CFRunLoopGetMain()) }
         }
     }
 
@@ -37,6 +37,15 @@ enum TestConsole {
         case "inspect": n.inspect(arg == "pins" ? .pins : arg == "inbox" ? .inbox : arg == "threads" ? .threads : arg.hasPrefix("search ") ? .search(String(arg.dropFirst(7))) : .members)
         case "switcher": QuickSwitcher.show()
         case "settings": SettingsWindow.show()
+        case "server": if let g = s.guilds[n.channel?.guildID ?? 0] { ServerSettings.show(g, page: Int(arg) ?? 0) }
+        case "role": if let g = s.guilds.values.first(where: { $0.ownerID == s.me.id }) { ServerSettings.edit(role: Int(arg) ?? 0, of: g) }
+        case "board": if let c = n.channel, let v = n.window.contentView { SoundboardView.show(for: c, from: v) }
+        case "rights": if let c = n.channel { ChannelRights(c)?.present(in: nil) }
+        case "stage":
+            guard let c = s.guilds.values.first(where: { $0.ownerID == s.me.id })?.channels.first(where: { $0.type == .stage }) else { say("stage: none"); return }
+            if arg == "open" { n.open(c) } else if arg == "hand" { Voice.shared.raiseHand(true) } else if arg == "speak" { Voice.shared.speak(true) } else if arg == "listen" { Voice.shared.speak(false) } else if arg.hasPrefix("topic ") { Actions.stage(c, topic: String(arg.dropFirst(6)), live: s.guilds[c.guildID]?.stages[c.id] != nil) } else if arg == "end" { Actions.endStage(c) }
+            say("stage place=\(Voice.shared.place) muted=\(Voice.shared.muted) topic=\(s.guilds[c.guildID]?.stages[c.id] ?? "none")")
+        case "sound": if let c = Voice.shared.channel { Soundboard.shared.load(c.guildID) { l, _ in if let x = l?.first { Soundboard.shared.send(x, in: c) } } }; say("sounds played: \(Soundboard.shared.played)")
         case "profile": if let u = s.user(s.log(n.channel?.id ?? 0).messages.last?.author.id ?? 0) { n.profile(u, from: nil) }
         case "picker": Picker.show(arg == "gifs" ? .gifs : .emoji, for: n.channel!, from: n.chat.composer) { _ in }
         case "appearance": NSApp.appearance = NSAppearance(named: arg == "dark" ? .darkAqua : .aqua)
@@ -79,6 +88,15 @@ enum TestConsole {
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 if let e = NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: n.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.postEvent(e, atStart: false) }
             }
+        case "press":
+            // The first button with this name, in the frontmost window that has one. Only for checking forms.
+            func find(_ v: NSView) -> NSButton? { if v.isHidden { return nil }; if let b = v as? NSButton, b.title == arg || b.accessibilityLabel() == arg { return b }; for x in v.subviews { if let b = find(x) { return b } }; return nil }
+            let b = ([NSApp.modalWindow].compactMap { $0 } + NSApp.orderedWindows).lazy.compactMap { ($0.contentView?.superview).flatMap(find) }.first
+            say("press \(arg): \(b == nil ? "not found" : "ok")")
+            RunLoop.main.perform(inModes: [.common, .modalPanel]) { b?.performClick(nil) }
+        case "segment":
+            func all(_ v: NSView) -> [NSSegmentedControl] { (v as? NSSegmentedControl).map { [$0] } ?? v.subviews.flatMap(all) }
+            for w in NSApp.orderedWindows { if let c = w.contentView.map(all)?.first(where: { $0.accessibilityLabel() == arg }) { c.selectedSegment = 0; say("segment ok"); break } }
         case "write": n.window.childWindows?.first?.firstResponder?.insertText(arg) ?? n.window.firstResponder?.insertText(arg)
         case "wake": NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
         case "gif": (Picker.current?.contentViewController as? Picker)?.search(arg)

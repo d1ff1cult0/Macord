@@ -111,6 +111,7 @@ final class Voice {
         cameras = [:]
         pictures = pictures.filter { $0.key.kind == .stream }
         isConnected = false; isPrivate = false; code = nil; since = nil
+        before = .speaker; accepted = false
     }
 
     /// Tells everybody where we are, and whether we can be heard and seen.
@@ -142,6 +143,7 @@ final class Voice {
             }
             if id == 0 { end(); return }
             session = d["session_id"].text
+            stageChanged()
             if id != c.id, let n = Store.shared.channels[id] { channel = n; disconnect(); token = ""; expectServer(); stateText = "Moving…"; emit() }
             connect()
         case "VOICE_SERVER_UPDATE":
@@ -203,7 +205,7 @@ final class Voice {
         _ = followDevices
         let a = audio ?? Audio()
         audio = a
-        a.isMuted = muted || deafened
+        a.isMuted = isQuiet
         a.isDeafened = deafened
         a.sensitivity = sensitivity
         for (k, v) in volumes { if let id = UInt64(k) { a.setVolume(v, for: id); a.setVolume(v, for: id | Voice.streamBit) } }
@@ -231,7 +233,7 @@ final class Voice {
     private func listen() {
         guard let audio else { return }
         var now = Set(audio.talking.map { $0 & ~Voice.streamBit })
-        if let me = Store.shared.me, !muted, !deafened, audio.hasInput || Endpoint.mock != nil, audio.level > sensitivity { now.insert(me.id) }
+        if let me = Store.shared.me, !isQuiet, audio.hasInput || Endpoint.mock != nil, audio.level > sensitivity { now.insert(me.id) }
         guard now != talking else { return }
         talking = now
         listeners.removeAll { $0.owner == nil }
@@ -256,11 +258,45 @@ final class Voice {
     private func switched(on: Bool) {
         UserDefaults.standard.set(muted, forKey: "muted")
         UserDefaults.standard.set(deafened, forKey: "deafened")
-        audio?.isMuted = muted || deafened
+        audio?.isMuted = isQuiet
         audio?.isDeafened = deafened
         if channel != nil { (on ? Sound.on : Sound.off).play() }
         announce()
         emit()
+    }
+
+    // MARK: Stages
+
+    enum Place { case speaker, audience, asking, invited }
+    /// Where I am on a stage. Elsewhere everybody is a speaker.
+    var place: Place {
+        guard let c = channel, c.type == .stage, let v = Store.shared.guilds[c.guildID]?.voice[Store.shared.me.id] else { return .speaker }
+        return v.suppress ? (v.raised ? .asking : .audience) : v.raised ? .invited : .speaker
+    }
+    private var isQuiet: Bool { muted || deafened || place != .speaker }
+    private var before = Place.speaker, accepted = false
+
+    private func stageChanged() {
+        let now = place, was = before
+        before = now
+        guard now != was else { return }
+        // Somebody else put me on stage: my microphone doesn't open until I say so.
+        if now == .speaker, channel?.type == .stage, was != .speaker, !accepted, !muted { muted = true; UserDefaults.standard.set(true, forKey: "muted"); announce() }
+        accepted = false
+        audio?.isMuted = isQuiet
+        emit()
+        if now == .invited {
+            Alert.confirm("You're invited to speak", "Everyone on this stage will be able to hear you.", "Speak", destructive: false) { [weak self] in self?.speak(true) }
+        }
+    }
+
+    func speak(_ on: Bool) { accepted = on; stage(["suppress": !on, "request_to_speak_timestamp": NSNull()]) }
+    func raiseHand(_ on: Bool) { stage(["request_to_speak_timestamp": on ? ISO8601DateFormatter().string(from: Date()) as Any : NSNull()]) }
+    private func stage(_ body: [String: Any]) {
+        guard let c = channel, c.type == .stage else { return }
+        var b = body
+        b["channel_id"] = String(c.id)
+        API.shared.patch("/guilds/\(c.guildID)/voice-states/@me", b) { if !$0.ok { Alert.show("That didn't work", $0.problem) } }
     }
 
     // MARK: Pictures

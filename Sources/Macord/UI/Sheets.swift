@@ -51,7 +51,7 @@ class SheetController: NSViewController {
     func add(_ v: NSView, fill: Bool = true) { stack.addArrangedSubview(v); if fill { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true } }
 
     func present(in w: NSWindow?) {
-        guard let w = w ?? NSApp.mainWindow else { return }
+        guard let w = w ?? NSApp.mainWindow ?? Navigator.shared?.window else { return }
         let s = NSWindow(contentViewController: self)
         s.styleMask = [.titled, .fullSizeContentView]
         s.titleVisibility = .hidden
