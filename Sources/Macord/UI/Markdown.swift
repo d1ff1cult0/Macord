@@ -45,7 +45,7 @@ final class EmojiBox: NSObject {
             getWidth: { Unmanaged<EmojiBox>.fromOpaque($0).takeUnretainedValue().size + 1 })
         var a = base
         a[.emoji] = box
-        a[.markup] = ":\(e.name):"
+        a[.markup] = e.id == 0 ? e.name : ":\(e.name):"
         a[kCTRunDelegateAttributeName as NSAttributedString.Key] = CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(box).toOpaque())
         return NSAttributedString(string: "\u{FFFC}", attributes: a)
     }
@@ -75,12 +75,32 @@ struct Markdown {
     static func blocks(_ s: String, _ ctx: Context) -> [Block] {
         var m = Markdown(ctx: ctx)
         if ctx.jumbo, let big = m.jumbo(s) { return [.text(big)] }
-        return m.parse(s)
+        return m.parse(s).map(drawn)
     }
 
     static func inline(_ s: String, _ ctx: Context) -> NSAttributedString {
         var m = Markdown(ctx: ctx)
-        return m.inline(Array(s), m.base)
+        return drawn(m.inline(Array(s), m.base))
+    }
+
+    private static func drawn(_ b: Block) -> Block {
+        switch b { case .text(let a): .text(drawn(a)); case .quote(let l): .quote(l.map(drawn)); case .code: b }
+    }
+
+    /// Unicode emoji become pictures too, unless Apple's are preferred.
+    private static func drawn(_ a: NSAttributedString) -> NSAttributedString {
+        guard Twemoji.isIn(a.string) else { return a }
+        let out = NSMutableAttributedString(attributedString: a)
+        var at = 0
+        for c in a.string {
+            let n = c.utf16.count
+            if c.isEmoji {
+                let attrs = out.attributes(at: at, effectiveRange: nil)
+                out.replaceCharacters(in: NSRange(location: at, length: n), with: EmojiBox.string(Emoji(id: 0, name: String(c)), ((attrs[.font] as? NSFont)?.pointSize ?? Theme.fontSize) * 1.45, attrs))
+                at += 1
+            } else { at += n }
+        }
+        return out
     }
 
     /// Plain text for notifications, reply previews and the like.
@@ -420,7 +440,7 @@ struct Markdown {
                 guard p.count == 3, p[0].isEmpty || p[0] == "a", let id = UInt64(p[2]) else { return nil }
                 out.append(EmojiBox.string(Emoji(id: id, name: String(p[1]), animated: p[0] == "a"), 46, a))
                 i = s.index(after: e)
-            } else if c.isEmoji { out.append(NSAttributedString(string: String(c), attributes: a)); i = s.index(after: i) } else { return nil }
+            } else if c.isEmoji { out.append(Twemoji.enabled ? EmojiBox.string(Emoji(id: 0, name: String(c)), 46, a) : NSAttributedString(string: String(c), attributes: a)); i = s.index(after: i) } else { return nil }
             n += 1
             if n > 27 { return nil }
         }

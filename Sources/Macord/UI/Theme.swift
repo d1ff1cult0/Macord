@@ -82,12 +82,13 @@ extension NSAttributedString.Key {
 }
 
 extension String {
-    func size(_ f: NSFont) -> CGSize { (self as NSString).size(withAttributes: [.font: f]) }
+    func size(_ f: NSFont) -> CGSize { Twemoji.isIn(self) ? Twemoji.attributed(self, [.font: f]).size() : (self as NSString).size(withAttributes: [.font: f]) }
 
     func draw(in r: CGRect, _ f: NSFont, _ c: NSColor, align: NSTextAlignment = .left, truncate: NSLineBreakMode = .byTruncatingTail) {
         let p = NSMutableParagraphStyle()
         p.lineBreakMode = truncate
         p.alignment = align
+        if Twemoji.isIn(self) { Twemoji.attributed(self, [.font: f, .foregroundColor: c, .paragraphStyle: p]).draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]); return }
         (self as NSString).draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [.font: f, .foregroundColor: c, .paragraphStyle: p])
     }
 }

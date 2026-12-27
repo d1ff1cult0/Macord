@@ -549,7 +549,7 @@ struct RowBuilder {
             }
             var tx = r.minX + 12
             if let e = a.emoji {
-                if e.id == 0 { label(e.name, CGRect(x: tx, y: r.minY + 8, width: 24, height: 20), .systemFont(ofSize: 15), Theme.text) } else { l.pictures.append(.init(url: CDN.emoji(e.id), rect: CGRect(x: tx, y: r.minY + 8, width: 20, height: 20), radius: 0, pixels: 40, fill: false)) }
+                if let u = e.picture() { l.pictures.append(.init(url: u, rect: CGRect(x: tx, y: r.minY + 8, width: 20, height: 20), radius: 0, pixels: 48, fill: false)) } else { label(e.name, CGRect(x: tx, y: r.minY + 8, width: 24, height: 20), .systemFont(ofSize: 15), Theme.text) }
                 tx += 28
             }
             label(a.text, CGRect(x: tx, y: r.minY + 9, width: r.maxX - tx - (results ? 100 : 12), height: 18), Theme.font(-1, .medium), Theme.text)
@@ -665,7 +665,7 @@ struct RowBuilder {
         l.shapes.append(.init(rect: r, radius: 16, fill: b.disabled ? fill.withAlphaComponent(0.35) : fill))
         var tx = r.minX + 13
         if let e = b.emoji {
-            if e.id == 0 { label(e.name, CGRect(x: tx, y: r.minY + 7, width: 20, height: 18), .systemFont(ofSize: 13), Theme.text) } else { l.pictures.append(.init(url: CDN.emoji(e.id), rect: CGRect(x: tx, y: r.minY + 8, width: 16, height: 16), radius: 0, pixels: 40, fill: false)) }
+            if let u = e.picture() { l.pictures.append(.init(url: u, rect: CGRect(x: tx, y: r.minY + 8, width: 16, height: 16), radius: 0, pixels: 48, fill: false)) } else { label(e.name, CGRect(x: tx, y: r.minY + 7, width: 20, height: 18), .systemFont(ofSize: 13), Theme.text) }
             tx += 22
         }
         label(b.label ?? "", CGRect(x: tx, y: r.minY + 7, width: r.maxX - tx - 8, height: 18), f, solid ? .white : b.disabled ? Theme.tertiary : Theme.text)
@@ -683,8 +683,8 @@ struct RowBuilder {
             if rx + w > right { rx = x; y += 30 }
             let box = CGRect(x: rx, y: y, width: w, height: 26)
             l.shapes.append(.init(rect: box, radius: 13, fill: r.me ? NSColor.controlAccentColor.withAlphaComponent(0.2) : Theme.fill, stroke: r.me ? .controlAccentColor : nil))
-            if r.emoji.id == 0 { label(r.emoji.name, CGRect(x: rx + 8, y: y + 3, width: 22, height: 20), .systemFont(ofSize: 14), Theme.text) } else {
-                l.pictures.append(.init(url: CDN.emoji(r.emoji.id, animated: r.emoji.animated), rect: CGRect(x: rx + 9, y: y + 4, width: 18, height: 18), radius: 0, pixels: 40, animated: r.emoji.animated, fill: false))
+            if r.emoji.id == 0, !Twemoji.enabled { label(r.emoji.name, CGRect(x: rx + 8, y: y + 3, width: 22, height: 20), .systemFont(ofSize: 14), Theme.text) } else {
+                l.pictures.append(.init(url: r.emoji.picture()!, rect: CGRect(x: rx + 9, y: y + 4, width: 18, height: 18), radius: 0, pixels: 48, animated: r.emoji.animated, fill: false))
             }
             label(n, CGRect(x: rx + 32, y: y + 5, width: w - 38, height: 16), f, r.me ? .controlAccentColor : Theme.secondary)
             l.targets.append(.init(rect: box, hit: .reaction(r.emoji), tip: r.emoji.id == 0 ? nil : ":\(r.emoji.name):"))

@@ -415,7 +415,7 @@ private final class QuickReactions: NSView {
         self.pick = pick
         super.init(frame: CGRect(x: 0, y: 0, width: CGFloat(l.count + 1) * 34 + 16, height: 36))
         wantsLayer = true
-        for (i, e) in l.enumerated() where e.id != 0 { let x = ImageLayer(); x.frame = cell(i).insetBy(dx: 5, dy: 5); x.contentsGravity = .resizeAspect; layer!.addSublayer(x); x.show(CDN.emoji(e.id), pixels: 48) }
+        for (i, e) in l.enumerated() { guard let u = e.picture() else { continue }; let x = ImageLayer(); x.frame = cell(i).insetBy(dx: 5, dy: 5); x.contentsGravity = .resizeAspect; layer!.addSublayer(x); x.show(u, pixels: 48) }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -423,7 +423,7 @@ private final class QuickReactions: NSView {
     override func draw(_ d: NSRect) {
         for i in 0...list.count {
             if i == hover { Theme.strongFill.setFill(); NSBezierPath(ovalIn: cell(i)).fill() }
-            if i == list.count { Theme.draw(symbol: "face.smiling.inverse", in: cell(i), size: 15, color: Theme.secondary) } else if list[i].id == 0 { list[i].name.draw(in: cell(i).insetBy(dx: 0, dy: 3), .systemFont(ofSize: 20), Theme.text, align: .center) }
+            if i == list.count { Theme.draw(symbol: "face.smiling.inverse", in: cell(i), size: 15, color: Theme.secondary) } else if list[i].picture() == nil { list[i].name.draw(in: cell(i).insetBy(dx: 0, dy: 3), .systemFont(ofSize: 20), Theme.text, align: .center) }
         }
     }
     private func index(_ e: NSEvent) -> Int { let p = convert(e.locationInWindow, from: nil); return (0...list.count).first { cell($0).contains(p) } ?? -1 }

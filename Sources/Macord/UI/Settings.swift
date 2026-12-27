@@ -150,6 +150,7 @@ private final class GeneralPane: Pane {
         }
         popup("Appearance", ["Match macOS", "Light", "Dark"], d.integer(forKey: "appearance")) { d.set($0, forKey: "appearance"); AppDelegate.applyAppearance() }
         check("Pictures", "Play GIFs and animated emoji", Animator.enabled) { d.set($0, forKey: "animate"); Navigator.shared?.chat.reload() }
+        popup("Emoji", ["Twemoji, as on Discord", "Apple"], Twemoji.enabled ? 0 : 1) { d.set($0 == 0, forKey: "twemoji"); Twemoji.enabled = $0 == 0; Navigator.shared?.chat.reload() }
         check("Typing", "Check spelling", d.object(forKey: "spelling") as? Bool ?? true) { d.set($0, forKey: "spelling"); Navigator.shared?.chat.composer.text.isContinuousSpellCheckingEnabled = $0 }
         check("", "Show others when I'm typing", d.object(forKey: "sendTyping") as? Bool ?? true) { d.set($0, forKey: "sendTyping") }
         check("Window", "Keep running when the window is closed", d.object(forKey: "background") as? Bool ?? true) { d.set($0, forKey: "background") }

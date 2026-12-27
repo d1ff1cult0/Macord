@@ -39,7 +39,7 @@ let myID = me["id"] as! String
 func uid(_ i: Int) -> String { users[i % users.count]["id"] as! String }
 
 let serverNames = ["Harbour Lab", "Night Owls", "Trail Runners", "Synth Garage", "Board Game Attic", "Rust & Coffee", "Film Club", "Rooftop Garden", "Orbital Mechanics", "Pottery Corner", "Code & Croissants", "Map Makers", "Tiny Kernels", "Retro Radio", "Language Exchange"]
-let channelNames = ["general", "introductions", "show-and-tell", "help", "off-topic", "music", "photos", "events", "releases", "bug-reports", "design", "reading-list", "recipes", "jobs", "pets", "random"]
+let channelNames = ["general", "introductions", "show-and-tell", "help", "☕️-off-topic", "music", "photos", "events", "releases", "bug-reports", "design", "reading-list", "recipes", "jobs", "pets", "random"]
 let voiceNames = ["Lounge", "Focus room", "Pair programming", "Late night"]
 
 var guilds: [Object] = []

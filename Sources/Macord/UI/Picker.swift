@@ -236,7 +236,7 @@ private final class PickerRow: NSView {
         var urls: [(String?, Int)] = []
         switch r {
         case .header: break
-        case .emoji(let l): urls = l.map { ($0.0.id == 0 ? nil : CDN.emoji($0.0.id), 48) }
+        case .emoji(let l): urls = l.map { ($0.0.id == 0 ? $0.0.picture() : CDN.emoji($0.0.id), 48) }
         case .stickers(let l): urls = l.map { (CDN.sticker($0, pixels: 160), 160) }
         case .gifs(let l): urls = l.map { ($0.preview, 380) }
         case .categories(let l): urls = l.map { ($0.1.hasSuffix(".mp4") ? nil : $0.1, 380) }
@@ -259,7 +259,7 @@ private final class PickerRow: NSView {
         if hover >= 0, hover < count { Theme.strongFill.setFill(); NSBezierPath(roundedRect: cell(hover), xRadius: 9, yRadius: 9).fill() }
         switch row {
         case .header(let s): s.draw(in: CGRect(x: 2, y: 7, width: bounds.width - 10, height: 16), Theme.font(-2, .semibold), Theme.secondary)
-        case .emoji(let l): for (i, e) in l.enumerated() where e.0.id == 0 { e.0.name.draw(in: cell(i).insetBy(dx: -4, dy: 1), .systemFont(ofSize: 25), Theme.text, align: .center) }
+        case .emoji(let l): for (i, e) in l.enumerated() where e.0.picture() == nil { e.0.name.draw(in: cell(i).insetBy(dx: -4, dy: 1), .systemFont(ofSize: 25), Theme.text, align: .center) }
         case .categories(let l):
             for (i, c) in l.enumerated() {
                 Theme.fill.setFill()

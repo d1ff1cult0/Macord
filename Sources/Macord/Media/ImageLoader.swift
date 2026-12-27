@@ -77,7 +77,7 @@ final class ImageLoader {
                 return false
             }
             guard wanted else { return }
-            let image = data.flatMap { ImageLoader.decode($0, pixels) }
+            let image = data.flatMap { ImageLoader.decode($0, pixels) } ?? Twemoji.fallback(url, pixels)
             DispatchQueue.main.async {
                 let list = self.waiting.removeValue(forKey: url) ?? []
                 guard let image else { self.failed[url] = Date().addingTimeInterval(120); return }

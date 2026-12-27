@@ -40,7 +40,7 @@ final class TextBlock {
             size.height = max(size.height, baseline + descent + leading)
         }
         size = CGSize(width: ceil(min(size.width, width)), height: ceil(size.height))
-        eachRun { attrs, rect, _ in if let e = attrs[.emoji] as? EmojiBox { self.emoji.append((e, rect)) } }
+        eachRun { attrs, rect, _ in if attrs[.spoiler] == nil, let e = attrs[.emoji] as? EmojiBox { self.emoji.append((e, rect)) } }
     }
 
     private func eachRun(_ body: ([NSAttributedString.Key: Any], CGRect, Line) -> Void) {

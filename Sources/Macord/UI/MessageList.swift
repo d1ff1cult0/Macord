@@ -33,7 +33,9 @@ private final class CanvasLayer: CALayer {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: true)
         let band = CGRect(x: 0, y: offset, width: bounds.width, height: bounds.height)
+        Twemoji.target = self
         row.effectiveAppearance.performAsCurrentDrawingAppearance { l.draw(band, c, row.selection) }
+        Twemoji.target = nil
         NSGraphicsContext.restoreGraphicsState()
         c.restoreGState()
     }
@@ -146,9 +148,10 @@ final class RowView: NSView {
 
         // Pictures, avatars and custom emoji.
         var wanted = l.pictures
-        for t in l.texts { for e in t.block.emoji where t.block.string.attribute(.spoiler, at: 0, effectiveRange: nil) == nil {
+        for t in l.texts { for e in t.block.emoji {
             let big = e.box.size > 40
-            wanted.append(.init(url: CDN.emoji(e.box.emoji.id, animated: e.box.emoji.animated, pixels: big ? 96 : 48), rect: e.rect.offsetBy(dx: t.origin.x, dy: t.origin.y), radius: 0, pixels: big ? 96 : 48, animated: e.box.emoji.animated, fill: false))
+            guard let u = e.box.emoji.picture(pixels: big ? 96 : 48) else { continue }
+            wanted.append(.init(url: u, rect: e.rect.offsetBy(dx: t.origin.x, dy: t.origin.y), radius: 0, pixels: big ? 96 : 48, animated: e.box.emoji.animated, fill: false))
         } }
         while pictures.count > wanted.count { pictures.removeLast().removeFromSuperlayer() }
         while pictures.count < wanted.count { let p = ImageLayer(); layer!.addSublayer(p); pictures.append(p) }
