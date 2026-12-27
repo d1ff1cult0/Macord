@@ -12,6 +12,11 @@ enum TestConsole {
         }
     }
 
+    #if DEBUG
+    private static var server: TestVoiceServer?
+    private static var guests: [TestGuest] = []
+    #endif
+
     private static func last(_ n: Navigator) -> Message? { Store.shared.log(n.channel?.id ?? 0).messages.last }
     private static func say(_ s: String) { print(s); fflush(stdout) }
 
@@ -45,6 +50,22 @@ enum TestConsole {
         case "poll": if let c = n.channel { Actions.send("", to: c, extra: ["poll": ["question": ["text": arg], "answers": ["Yes", "No"].map { ["poll_media": ["text": $0]] }, "allow_multiselect": false, "duration": 24, "layout_type": 1] as [String: Any]]) }
         case "last": if let m = last(n) { say("last id=\(m.id) text=\(m.content) edited=\(m.edited != nil) files=\(m.attachments.count) reactions=\(m.reactions.map { "\($0.emoji.name)\($0.count)" }) delivery=\(m.delivery)") }
         case "rail": s.log(n.channel?.id ?? 0).messages.suffix(4).forEach { say("  \($0.author.name): \($0.content.prefix(60))") }
+        #if DEBUG
+        case "party":
+            // A voice server with company: two people in the channel, one with a camera, and a shared screen.
+            guard let g = s.guilds.values.first(where: { !$0.voice.isEmpty }), let c = g.voice.values.first.flatMap({ s.channels[$0.channelID] }) else { say("party: nobody around"); return }
+            n.open(c)
+            server = try? TestVoiceServer(port: 8790)
+            let ids = s.occupants(c).map(\.user.id)
+            guests = ids.prefix(2).enumerated().map { TestGuest($1, channel: c.id, port: 8790, video: $0 == 1) }
+            if let id = ids.first(where: { g.voice[$0]?.stream ?? false }) { guests.append(TestGuest(id, channel: 4999, port: 8790, video: true)) }
+        case "ring": if let c = s.privateChannels.first { s.gateway.onEvent?("CALL_CREATE", JSON.parse("{\"channel_id\":\"\(c.id)\",\"ringing\":[\"\(s.me.id)\"],\"voice_states\":[]}")) }
+        #endif
+        case "join": if let c = n.channel { Voice.shared.join(c) }
+        case "leave": Voice.shared.leave()
+        case "mute": Voice.shared.toggleMute()
+        case "watch": if let c = n.channel, let p = s.occupants(c).first(where: { $0.state.stream }) { Voice.shared.watch(p.user.id) }
+        case "call": guard let c = n.channel else { say("call no channel"); return }; let v = Voice.shared; say("call state=\(v.stateText) private=\(v.isPrivate) speaking=\(s.occupants(c).filter { v.isSpeaking($0.user.id) }.count) cameras=\(v.cameras.count)")
         case "close": n.window.performClose(nil)
         case "state": say("state guild=\(n.guild) channel=\(n.channel.map { s.title($0) } ?? "-") messages=\(n.channel.map { s.log($0.id).messages.count } ?? 0) bottom=\(n.chat.list.isAtBottom) users=\(s.users.count)")
         default: say("unknown \(name)")

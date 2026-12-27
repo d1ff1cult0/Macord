@@ -46,7 +46,9 @@ final class TestVoiceServer {
         ws.autoReplyPing = true
         p.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
         p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .init(rawValue: port)!)
+        p.allowLocalEndpointReuse = true
         listener = try NWListener(using: p)
+        listener.stateUpdateHandler = { if case .failed(let e) = $0 { print("voice server: \(e)") } }
         listener.newConnectionHandler = { [unowned self] c in let k = Client(c); clients.append(k); c.start(queue: queue); json(k, 8, ["heartbeat_interval": 5000, "v": 9]); read(k) }
         listener.start(queue: queue)
         fd = socket(AF_INET, SOCK_DGRAM, 0)

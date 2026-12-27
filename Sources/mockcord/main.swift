@@ -335,6 +335,8 @@ final class Connection {
 
     static func dispatch(_ event: String, _ d: Any) { for s in sockets.values { s.send(op: 0, d, event: event) } }
 
+    private var room: String?
+
     func received(_ j: Object) {
         let d = j["d"] as? Object ?? [:]
         switch j["op"] as? Int {
@@ -348,7 +350,18 @@ final class Connection {
             v["guild_id"] = d["guild_id"] ?? NSNull()
             v["self_mute"] = d["self_mute"] ?? false
             v["self_deaf"] = d["self_deaf"] ?? false
+            v["self_video"] = d["self_video"] ?? false
+            v["session_id"] = "mock"
             send(op: 0, v, event: "VOICE_STATE_UPDATE")
+            let to = d["channel_id"] as? String
+            if let to, to != room { send(op: 0, ["token": "t", "guild_id": d["guild_id"] ?? NSNull(), "channel_id": to, "endpoint": "localhost:8790"] as Object, event: "VOICE_SERVER_UPDATE") }
+            room = to
+        // Watching a stream. The app's test console runs the voice server and the people on it.
+        case 20:
+            let key = d["stream_key"] as? String ?? ""
+            send(op: 0, ["stream_key": key, "rtc_server_id": "5000", "rtc_channel_id": "4999", "region": "here", "viewer_ids": [myID], "paused": false] as Object, event: "STREAM_CREATE")
+            send(op: 0, ["stream_key": key, "token": "t", "guild_id": NSNull(), "endpoint": "localhost:8790"] as Object, event: "STREAM_SERVER_UPDATE")
+        case 19: send(op: 0, ["stream_key": d["stream_key"] as? String ?? "", "reason": "user_requested"], event: "STREAM_DELETE")
         case 8:
             let gid = (d["guild_id"] as? [String])?.first ?? ""
             let ids = Set(d["user_ids"] as? [String] ?? [])
