@@ -156,7 +156,7 @@ final class ChatController: NSViewController, MessageListDelegate, ComposerDeleg
         call.show(show ? c : nil)
         if call.isHidden == show { call.isHidden = !show; view.needsLayout = true }
     }
-    func voiceChanged() { refreshCall(); if !call.isHidden { call.refresh() } }
+    func voiceChanged() { refreshCall() }
 
     // MARK: Reading
 

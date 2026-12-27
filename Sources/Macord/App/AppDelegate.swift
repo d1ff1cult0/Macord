@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         AppDelegate.applyAppearance()
         NSApp.mainMenu = MainMenu.build()
         Notifier.shared.start()
+        Voice.shared.start()
+        Ringer.shared.start()
         TestConsole.start()
         Store.shared.onLoggedOut = { Voice.shared.leave(); Navigator.end(); Notifier.updateBadge(); LoginWindow.show("You're logged out.") }
         Store.shared.onInteraction = { name, d in

@@ -143,7 +143,7 @@ enum Menus {
         return items
     }
 
-    private final class VolumeItem: NSMenuItem {
+    final class VolumeItem: NSMenuItem {
         private let id: Snowflake
         init(_ id: Snowflake) {
             self.id = id

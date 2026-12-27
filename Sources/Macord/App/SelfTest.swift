@@ -12,6 +12,7 @@ enum SelfTest {
         setvbuf(stdout, nil, _IONBF, 0)
         parsing()
         calls()
+        media()
         print(failures == 0 ? "All passed." : "\(failures) failed.")
         exit(failures == 0 ? 0 : 1)
     }
@@ -114,6 +115,43 @@ enum SelfTest {
         let stranger = Dave(user: 99, group: 77, signer: .init())
         stranger.setExternal(server.package)
         check(people[4]!.proposals(Server.message([server.add(stranger.keyPackage()!)])) == nil, "strangers are refused")
+    }
+
+    private static func media() {
+        print("Media")
+        let vector = Cipher.extend(Data(0...31), hex("000000090000004a0000000031415927") + Data(count: 8)).0.withUnsafeBytes { Data($0) }
+        check(vector == hex("82413b4227b27bfed30e42508a877d73a0f9e4d58a74a853c12ec41326d3ecdc"), "XChaCha20 key matches the published example")
+        let units = [Data([0x67, 1, 2, 3]), Data([0x68, 9]), Data([0x65, 0x88] + (0..<5000).map { UInt8($0 % 251 + 2) }), Data([0x61, 0x9A, 5, 6, 7])]
+        let frame = units.reduce(Data()) { $0 + H264.start + $1 }
+        let r = VideoReceiver()
+        var out: [Data] = []
+        let parts = H264.packets(frame)
+        for i in [0, 2, 1] + Array(3..<parts.count) { out += r.add(UInt16(65534) &+ UInt16(i), 90, i == parts.count - 1, parts[i]) }
+        check(parts.count == 8 && out == [frame], "video survives packets, reordering and wraparound")
+
+        func wait(_ s: Double, _ done: () -> Bool) -> Bool { let end = Date(timeIntervalSinceNow: s); while Date() < end { if done() { return true }; RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }; return done() }
+        guard let server = try? TestVoiceServer(port: 8799) else { check(false, "server starts"); return }
+        let a = TestGuest(1, channel: 77, port: 8799, video: false), b = TestGuest(2, channel: 77, port: 8799, video: true)
+        var pictures = 0
+        let screen = Screen()
+        var size = CGSize.zero
+        screen.onSize = { size = $0 }
+        a.rtc.onFrame = { _, f in pictures += 1; screen.show(f) }
+        a.rtc.onVideoSource = { u, on in if on { a.rtc.watch(u, quality: 100) } }
+        check(wait(8) { a.isPrivate && b.isPrivate }, "two clients connect and agree on keys")
+        check(a.code != nil && a.code == b.code, "with the same verification code")
+        check(wait(3) { a.audio.played > 0.2 && b.audio.played > 0.2 }, "sound both ways")
+        check(wait(4) { pictures > 20 }, "video arrives")
+        check(size == CGSize(width: 640, height: 360), "and decodes at the right size")
+        server.lossy = true
+        let before = pictures
+        check(wait(5) { pictures > before + 40 }, "and keeps going when a tenth of it gets lost")
+        server.lossy = false
+        let c = TestGuest(3, channel: 77, port: 8799, video: false)
+        check(wait(5) { c.isPrivate && c.code == a.code && c.audio.talking == [1, 2] }, "a third person joins and hears both")
+        b.stop()
+        check(wait(5) { a.code != nil && a.code == c.code && a.audio.talking == [3] }, "and goes on when one leaves")
+        a.stop(); c.stop()
     }
 }
 #endif

@@ -65,6 +65,7 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
         s.observe(self) { [weak self] in self?.changed($0) }
         s.isReading = { [weak self] in self?.chat.isReading ?? false }
         Voice.shared.observe(self) { [weak self] in self?.voiceChanged() }
+        Voice.shared.observeSpeaking(self) { [weak self] in self?.sidebar.channels.speakingChanged() }
         Navigator.shared = self
         window.makeKeyAndOrderFront(nil)
         if s.isReady { restore() } else { sidebar.channels.reload() }

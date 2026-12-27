@@ -452,6 +452,14 @@ final class ChannelListController: NSViewController, NSTableViewDataSource, NSTa
     }
 }
 
+extension ChannelListController {
+    /// Redraws just the people in voice channels.
+    func speakingChanged() {
+        let r = table.rows(in: table.visibleRect)
+        for i in r.lowerBound..<r.upperBound { if let row = rows[safe: i], case .person = row { table.view(atColumn: 0, row: i, makeIfNecessary: false)?.needsDisplay = true } }
+    }
+}
+
 final class ChannelCell: HoverCell {
     private var row = ChannelListController.Row.loading
     private var avatar: AvatarView?
@@ -700,6 +708,7 @@ final class VoicePanel: NSView {
         title.stringValue = v.stateText
         title.textColor = v.isConnected ? .systemGreen : .systemOrange
         let g = Store.shared.guilds[c.guildID]
-        detail.stringValue = Store.shared.title(c) + (g.map { " · " + $0.name } ?? "") + (v.isPrivate ? " 🔒" : "")
+        detail.stringValue = Store.shared.title(c) + (g.map { " · " + $0.name } ?? "")
+        toolTip = v.isPrivate ? "End-to-end encrypted" : nil
     }
 }
