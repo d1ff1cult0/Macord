@@ -380,9 +380,12 @@ final class MessageList: NSView {
         return true
     }
 
+    private var seen = CGSize.zero
     @objc private func scrolled() {
         guard !quiet else { return }
         let b = scroll.contentView.bounds
+        // Being resized isn't scrolling: whoever was at the bottom stays there.
+        guard b.size == seen else { seen = b.size; if stick { needsLayout = true }; tile(); return }
         stick = b.maxY >= document.frame.height + bottomInset - 24
         tile()
         guard !rows.isEmpty else { return }

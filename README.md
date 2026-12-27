@@ -41,7 +41,7 @@ With nothing happening, it uses 0.0% CPU.
 <details>
 <summary>How this was measured</summary>
 
-Macord: release build, `footprint` (the number Activity Monitor shows), signed in to the mock server in this repository with 100 servers, 6,630 channels and 400 people. Discord: the resident memory of all its processes added up, with a real account in normal use. Those are two different measures and two different accounts, so read it as an order of magnitude, not a lab result. A window with nothing in it costs about 17 MB on macOS 26.
+Macord: release build, `footprint` (the number Activity Monitor shows), connected to the mock server in this repository with 100 servers, 6,630 channels and 400 people. Discord: the resident memory of all its processes added up, with a real account in normal use. Those are two different measures and two different accounts, so read it as an order of magnitude, not a lab result. A window with nothing in it costs about 17 MB on macOS 26.
 
 </details>
 
@@ -116,7 +116,7 @@ There are no third-party libraries. `Sources/Macord/Core` talks to Discord, `UI`
 
 ## Status
 
-This is a beta. **Everything was built and tested against the mock server in this repository, and has not yet been checked against the real Discord by anyone but you.** Expect rough edges, and please [report them](https://github.com/d1ff1cult0/Macord/issues).
+This is a beta. **Everything was built and tested against the mock server in this repository. It hasn't been checked against the real Discord yet.** Expect rough edges, and please [report them](https://github.com/d1ff1cult0/Macord/issues).
 
 Not there yet: soundboard, activities and games in calls, server settings, stage moderation, Nitro shop things, and account settings like passwords and billing, which stay on discord.com. Nitro limits apply as usual.
 
