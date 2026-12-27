@@ -54,11 +54,15 @@ final class Voice {
             default: break
             }
         }
+    }
+
+    /// Waits for the first call, because it loads all of CoreAudio.
+    private lazy var followDevices: Void = {
         for s in [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices] {
             var a = AudioObjectPropertyAddress(mSelector: s, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
             AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, .main) { [weak self] _, _ in self?.devicesChanged() }
         }
-    }
+    }()
 
     func join(_ c: Channel, ring: Bool = false) {
         guard channel?.id != c.id else { return }
@@ -196,6 +200,7 @@ final class Voice {
 
     private func startAudio() {
         guard let rtc else { return }
+        _ = followDevices
         let a = audio ?? Audio()
         audio = a
         a.isMuted = muted || deafened

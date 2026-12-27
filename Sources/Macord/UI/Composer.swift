@@ -45,7 +45,18 @@ final class Composer: NSView, NSTextViewDelegate {
     let text = ComposerTextView(usingTextLayoutManager: false)
     private let bar = NSTextField(labelWithString: "")
     private let barClose: IconButton
-    private let ping: NSButton
+    /// Only there while replying. The first checkbox in an app costs almost a megabyte.
+    private lazy var ping: NSButton = {
+        let b = NSButton(checkboxWithTitle: "Ping", target: nil, action: nil)
+        b.controlSize = .small
+        b.state = .on
+        b.toolTip = "Notify the person you're replying to"
+        body.addSubview(b)
+        needsLayout = true
+        hasPing = true
+        return b
+    }()
+    private var hasPing = false
     private let tray = NSStackView()
     private let status = NSTextField(labelWithString: "")
     private var buttons = NSStackView()
@@ -65,7 +76,6 @@ final class Composer: NSView, NSTextViewDelegate {
     override init(frame: NSRect) {
         var closeBar: () -> Void = {}
         barClose = IconButton("xmark.circle.fill", "Cancel", size: 13) { closeBar() }
-        ping = NSButton(checkboxWithTitle: "Ping", target: nil, action: nil)
         super.init(frame: frame)
         closeBar = { [weak self] in self?.cancelModes() }
 
@@ -110,12 +120,9 @@ final class Composer: NSView, NSTextViewDelegate {
         bar.font = Theme.font(-2, .medium)
         bar.textColor = Theme.secondary
         bar.lineBreakMode = .byTruncatingTail
-        ping.controlSize = .small
-        ping.state = .on
-        ping.toolTip = "Notify the person you're replying to"
         tray.spacing = 8
         tray.alignment = .centerY
-        for v in [bar, barClose, ping, tray, plus, scroll, buttons] { body.addSubview(v) }
+        for v in [bar, barClose, tray, plus, scroll, buttons] { body.addSubview(v) }
         glass.contentView = body
         glass.cornerRadius = 21
         addSubview(glass)
@@ -154,7 +161,7 @@ final class Composer: NSView, NSTextViewDelegate {
         text.frame.size.width = scroll.frame.width
         bar.frame = CGRect(x: 18, y: h - 25, width: bounds.width - (reply == nil ? 60 : 120), height: 17)
         barClose.frame = CGRect(x: bounds.width - 34, y: h - 27, width: 22, height: 22)
-        ping.frame = CGRect(x: bounds.width - 92, y: h - 26, width: 56, height: 20)
+        if hasPing { ping.frame = CGRect(x: bounds.width - 92, y: h - 26, width: 56, height: 20) }
         tray.frame = CGRect(x: 16, y: input - 4, width: bounds.width - 32, height: 78)
     }
 
@@ -218,7 +225,7 @@ final class Composer: NSView, NSTextViewDelegate {
         if recorder != nil { bar.stringValue = "Recording… press send when you're done" } else if let r = reply { bar.stringValue = "Replying to \(s.name(r.author, in: channel?.guildID ?? 0))" } else if editing != nil { bar.stringValue = "Editing your message" }
         bar.isHidden = !hasBar
         barClose.isHidden = !hasBar
-        ping.isHidden = reply == nil
+        if hasPing || reply != nil { ping.isHidden = reply == nil }
         changed()
         needsLayout = true
         resized()
@@ -315,7 +322,7 @@ final class Composer: NSView, NSTextViewDelegate {
         guard s.count <= (Store.shared.premium == 2 ? 4000 : 2000) else { Alert.show("That message is too long", "Discord allows \(Store.shared.premium == 2 ? 4000 : 2000) characters; this has \(s.count)."); return }
         guard cooldown < Date() else { NSSound.beep(); return }
         if s.hasPrefix("/"), let done = Commands.run(s, in: c) { if done { clear() }; return }
-        Actions.send(s, to: c, reply: reply, ping: ping.state == .on, uploads: uploads)
+        Actions.send(s, to: c, reply: reply, ping: reply != nil && ping.state == .on, uploads: uploads)
         if c.slowmode > 0, !Store.shared.can(Permission.manageMessages, in: c) { cooldown = Date().addingTimeInterval(Double(c.slowmode)); tick() }
         clear()
     }

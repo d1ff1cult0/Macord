@@ -15,9 +15,49 @@ final class JSONDocument {
         var kind: Kind
     }
 
+    /// A growable array that gives its pages back. Malloc would hold on to the many megabytes that the
+    /// sign-in payload needs for a moment.
+    fileprivate struct Tape {
+        private(set) var count = 0
+        private var room = 0
+        private var p: UnsafeMutablePointer<Node>! = nil
+        private static let stride = MemoryLayout<Node>.stride
+
+        mutating func reserve(_ n: Int) {
+            guard n > room else { return }
+            let bytes = (n * Tape.stride + 16383) & ~16383
+            let big = bytes > 64 << 10
+            let q = (big ? mmap(nil, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0) : malloc(n * Tape.stride))!
+            precondition(q != MAP_FAILED)
+            if count > 0 { memcpy(q, p, count * Tape.stride) }
+            let kept = count
+            free()
+            count = kept
+            p = q.assumingMemoryBound(to: Node.self)
+            room = big ? bytes / Tape.stride : n
+            size = big ? bytes : 0
+        }
+        /// Mapped bytes, or zero when it came from malloc.
+        private var size = 0
+
+        mutating func append(_ n: Node) {
+            if count == room { reserve(room * 2) }
+            p[count] = n
+            count += 1
+        }
+        subscript(i: Int) -> Node {
+            @inline(__always) get { p[i] }
+            @inline(__always) nonmutating _modify { yield &p[i] }
+        }
+        mutating func free() {
+            if let p { if size > 0 { munmap(p, size) } else { Darwin.free(p) } }
+            p = nil; room = 0; count = 0; size = 0
+        }
+    }
+
     fileprivate let bytes: UnsafeMutableRawBufferPointer
     fileprivate let count: Int
-    fileprivate(set) var nodes: ContiguousArray<Node> = []
+    fileprivate var nodes = Tape()
 
     init?(copying data: UnsafeRawBufferPointer) {
         // mmap rather than malloc: the pages go straight back to the system on release.
@@ -36,12 +76,12 @@ final class JSONDocument {
         guard parse() else { return nil }
     }
 
-    deinit { munmap(bytes.baseAddress!, bytes.count) }
+    deinit { munmap(bytes.baseAddress!, bytes.count); nodes.free() }
 
     var root: JSON { JSON(doc: self, index: 0) }
 
     private func parse() -> Bool {
-        nodes.reserveCapacity(max(16, count / 14))
+        nodes.reserve(max(16, count / 14))
         let p = bytes.bindMemory(to: UInt8.self)
         let end = count
         var i = 0
