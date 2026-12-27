@@ -1,6 +1,8 @@
 import AppKit
 
-/// The first window. Signing in happens on discord.com's own page, in a helper process that quits afterwards.
+/// The first window. You sign in by scanning a code with Discord on your phone, in a helper process that quits afterwards.
+/// There's no sign-in page: Discord ends a login within seconds when another client than the one that made it uses it,
+/// and a page's login belongs to a browser. This way Macord asks for its own.
 final class LoginWindow: NSObject, NSWindowDelegate {
     private static var current: LoginWindow?
     private let window: NSWindow
@@ -28,15 +30,14 @@ final class LoginWindow: NSObject, NSWindowDelegate {
         icon.heightAnchor.constraint(equalToConstant: 104).isActive = true
         let title = NSTextField(labelWithString: "Welcome to Macord")
         title.font = .systemFont(ofSize: 24, weight: .bold)
-        let web = TextButton("Sign In on discord.com", prominent: true) { [weak self] in self?.launch("web") }
-        let qr = TextButton("Scan a QR Code Instead") { [weak self] in self?.launch("qr") }
+        let qr = TextButton("Sign In with Your Phone", prominent: true) { [weak self] in self?.launch() }
         let note = NSTextField(wrappingLabelWithString: "Macord is not made by Discord. Discord's terms don't allow third-party apps to use your account, and it could act against accounts that do.")
         for l in [note, status] { l.alignment = .center; l.textColor = Theme.secondary; l.font = .systemFont(ofSize: 11.5); l.preferredMaxLayoutWidth = 320 }
-        let s = NSStackView(views: [icon, title, web, qr, status, note])
+        let s = NSStackView(views: [icon, title, qr, status, note])
         s.orientation = .vertical
         s.spacing = 12
         s.setCustomSpacing(22, after: title)
-        for b in [web, qr] { b.widthAnchor.constraint(equalToConstant: 240).isActive = true }
+        qr.widthAnchor.constraint(equalToConstant: 240).isActive = true
         let v = NSView()
         s.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(s)
@@ -45,13 +46,13 @@ final class LoginWindow: NSObject, NSWindowDelegate {
         window.center()
     }
 
-    private func launch(_ mode: String) {
+    private func launch() {
         helper?.terminate()
         let folder = Bundle.main.executableURL!.deletingLastPathComponent()
         let bundled = folder.deletingLastPathComponent().appendingPathComponent("Helpers/MacordLogin")
         let p = Process()
         p.executableURL = FileManager.default.isExecutableFile(atPath: bundled.path) ? bundled : folder.appendingPathComponent("MacordLogin")
-        p.arguments = [mode]
+        p.environment = ProcessInfo.processInfo.environment.merging(["MACORD_USER_AGENT": Client.userAgent, "MACORD_PROPERTIES": Client.encodedProperties]) { $1 }
         let pipe = Pipe()
         p.standardOutput = pipe
         output = Data()

@@ -131,7 +131,7 @@ final class Store {
 
     private init() {
         gateway.onState = { [unowned self] s in connection = s; emit(.connection) }
-        gateway.onAuthenticationFailed = { [unowned self] in logOut(revoke: false, because: "Discord's gateway didn't accept this login (4004).") }
+        gateway.onAuthenticationFailed = { [unowned self] in logOut(revoke: false, because: "Discord ended this login (4004). It does that to apps other than its own. Trying again and again can get you logged out elsewhere too.") }
         gateway.presence = { [unowned self] in presencePayload() }
         gateway.onEvent = { [unowned self] name, d in
             if name == "READY" {
@@ -235,7 +235,12 @@ final class Store {
         channels = [:]
         for g in guilds.values { index(g) }
         for c in privateChannels { channels[c.id] = c }
-        if let t = s.token { API.shared.token = t; Keychain.token = t }
+        if let t = s.token {
+            Macord.log.notice("Discord renewed the login")
+            API.shared.token = t
+            Keychain.token = t
+            gateway.renew(token: t)
+        }
         readSettings()
         sortPrivateChannels()
         guard announce else { return }

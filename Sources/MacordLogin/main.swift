@@ -2,10 +2,9 @@ import AppKit
 import CoreImage
 import CryptoKit
 import OSLog
-import WebKit
 
-// Signs in and hands the result to Macord over a pipe. Runs as its own process so that WebKit's
-// memory goes away with it. Prints "token …" or "error …" on standard output and quits.
+// Signs in and hands the result to Macord over a pipe. Runs as its own process so that the memory
+// it needs goes away with it. Prints "token …" or "error …" on standard output and quits.
 
 let log = Logger(subsystem: "io.github.d1ff1cult0.macord", category: "login")
 
@@ -21,94 +20,10 @@ func finish(_ line: String) -> Never {
     exit(0)
 }
 
-// MARK: - discord.com's own page
-
-final class WebLogin: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
-    let window: NSWindow
-    private let web: WKWebView
-
-    override init() {
-        let c = WKWebViewConfiguration()
-        // Nothing stays on disk: no cookies, no cache.
-        c.websiteDataStore = .nonPersistent()
-        // Once you've signed in, the page starts sending its token to Discord's API. It also sends
-        // other things in the same header, to other places, so look at where each one goes.
-        let script = """
-        (() => {
-          const report = (url, value) => {
-            try {
-              const u = new URL(url, location.href);
-              if (value && u.protocol === "https:" && u.host === "discord.com" && u.pathname.startsWith("/api/"))
-                window.webkit.messageHandlers.token.postMessage([String(value), u.pathname]);
-            } catch (e) {}
-          };
-          const open = XMLHttpRequest.prototype.open, header = XMLHttpRequest.prototype.setRequestHeader, targets = new WeakMap();
-          XMLHttpRequest.prototype.open = function (method, url) { targets.set(this, url); return open.apply(this, arguments); };
-          XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
-            if (String(name).toLowerCase() === "authorization") report(targets.get(this), value);
-            return header.apply(this, arguments);
-          };
-          const original = window.fetch;
-          window.fetch = function (input, init) {
-            try {
-              const h = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
-              if (h.has("authorization")) report(input instanceof Request ? input.url : input, h.get("authorization"));
-            } catch (e) {}
-            return original.apply(this, arguments);
-          };
-        })();
-        """
-        c.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        web = WKWebView(frame: CGRect(x: 0, y: 0, width: 880, height: 640), configuration: c)
-        window = NSWindow(contentRect: web.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        super.init()
-        c.userContentController.add(self, name: "token")
-        web.navigationDelegate = self
-        web.uiDelegate = self
-        window.contentView = web
-        window.title = "discord.com — Sign in"
-        web.load(URLRequest(url: URL(string: "https://discord.com/login")!))
-    }
-
-    private var tried: Set<String> = []
-
-    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "https", m.frameInfo.securityOrigin.host == "discord.com",
-              let parts = m.body as? [String], parts.count == 2, parts[0].count > 20, tried.insert(parts[0]).inserted else { return }
-        check(parts[0], seenAt: parts[1])
-    }
-
-    /// Only a value that Discord recognises as a login counts. Anything else is ignored, and we keep waiting.
-    private func check(_ t: String, seenAt path: String, attempt: Int = 0) {
-        var r = URLRequest(url: URL(string: "https://discord.com/api/v9/users/@me")!)
-        r.setValue(t, forHTTPHeaderField: "Authorization")
-        r.setValue("Macord (macOS; arm64)", forHTTPHeaderField: "User-Agent")
-        URLSession(configuration: .ephemeral).dataTask(with: r) { [weak self] _, response, _ in
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            // Its shape and Discord's verdict, never the value itself.
-            log.notice("candidate from \(path, privacy: .public): \(t.count) characters, status \(status)")
-            DispatchQueue.main.async {
-                if status == 200 { finish("token " + t) }
-                if status != 401, attempt < 5 { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self?.check(t, seenAt: path, attempt: attempt + 1) } }
-            }
-        }.resume()
-    }
-
-    /// The page may only be discord.com; links elsewhere open in the browser.
-    func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard a.targetFrame?.isMainFrame ?? true, let u = a.request.url else { decisionHandler(.allow); return }
-        if u.scheme == "https", u.host == "discord.com" { decisionHandler(.allow); return }
-        if a.navigationType == .linkActivated, u.scheme == "https" { NSWorkspace.shared.open(u) }
-        decisionHandler(u.absoluteString == "about:blank" ? .allow : .cancel)
-    }
-    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let u = a.request.url, u.scheme == "https" { NSWorkspace.shared.open(u) }
-        return nil
-    }
-    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
-        if (e as NSError).code != NSURLErrorCancelled { finish("error Couldn't open discord.com: \(e.localizedDescription)") }
-    }
-}
+/// Who we say we are, handed over by the app. Discord ties a login to the client that asked for it,
+/// so the login has to be requested under the same name the app will use it with: Macord's own.
+let userAgent = ProcessInfo.processInfo.environment["MACORD_USER_AGENT"] ?? "Macord (macOS; arm64)"
+let properties = ProcessInfo.processInfo.environment["MACORD_PROPERTIES"]
 
 // MARK: - QR code
 
@@ -161,6 +76,7 @@ final class CodeLogin: NSObject {
         key = k
         var r = URLRequest(url: URL(string: "wss://remote-auth-gateway.discord.gg/?v=2")!)
         r.setValue("https://discord.com", forHTTPHeaderField: "Origin")
+        r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         socket = session.webSocketTask(with: r)
         socket!.resume()
         receive(socket!)
@@ -224,13 +140,16 @@ final class CodeLogin: NSObject {
         var r = URLRequest(url: URL(string: "https://discord.com/api/v9/users/@me/remote-auth/login")!)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.setValue("Macord (macOS; arm64)", forHTTPHeaderField: "User-Agent")
+        r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let properties { r.setValue(properties, forHTTPHeaderField: "X-Super-Properties") }
         r.httpBody = try? JSONSerialization.data(withJSONObject: ["ticket": ticket])
-        session.dataTask(with: r) { d, _, e in
+        session.dataTask(with: r) { d, response, e in
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            log.notice("ticket exchange: status \(code)")
             DispatchQueue.main.async {
                 let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
                 if let t = self.decrypt(j["encrypted_token"]) { finish("token " + String(decoding: t, as: UTF8.self)) }
-                finish(j["captcha_key"] != nil ? "error Discord wants a captcha for this. Use the sign-in page instead." : "error " + (j["message"] as? String ?? e?.localizedDescription ?? "Discord didn't accept the code."))
+                finish(j["captcha_key"] != nil ? "error Discord asked for a captcha, which Macord can't answer. It didn't sign you in." : "error " + (j["message"] as? String ?? e?.localizedDescription ?? "Discord didn't accept the code."))
             }
         }.resume()
     }
@@ -248,17 +167,16 @@ final class CodeLogin: NSObject {
 // MARK: - Start
 
 final class Delegate: NSObject, NSApplicationDelegate {
-    var web: WebLogin?, code: CodeLogin?
+    var code: CodeLogin?
     func applicationDidFinishLaunching(_ n: Notification) {
-        // Pasting a password needs an Edit menu.
-        let bar = NSMenu(), item = NSMenuItem(), edit = NSMenu(title: "Edit")
-        for (t, a, k) in [("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a"), ("Close", #selector(NSWindow.performClose(_:)), "w")] { edit.addItem(withTitle: t, action: a, keyEquivalent: k) }
+        let bar = NSMenu(), item = NSMenuItem(), edit = NSMenu(title: "Window")
+        for (t, a, k) in [("Close", #selector(NSWindow.performClose(_:)), "w")] { edit.addItem(withTitle: t, action: a, keyEquivalent: k) }
         bar.addItem(NSMenuItem())
         item.submenu = edit
         bar.addItem(item)
         NSApp.mainMenu = bar
-        let w: NSWindow
-        if CommandLine.arguments.contains("qr") { code = CodeLogin(); w = code!.window } else { web = WebLogin(); w = web!.window }
+        code = CodeLogin()
+        let w = code!.window
         w.center()
         w.makeKeyAndOrderFront(nil)
         NSApp.activate()

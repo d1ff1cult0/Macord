@@ -9,7 +9,7 @@ let package = Package(
     targets: [
         // The app. AppKit only: no SwiftUI, no web views, no third-party code.
         .executableTarget(name: "Macord", swiftSettings: swift, linkerSettings: [.linkedLibrary("z")]),
-        // Shows discord.com's own login page. A separate process, so WebKit never loads into the app.
+        // Signs in with a QR code. A separate process, so its memory goes away when it's done.
         .executableTarget(name: "MacordLogin", swiftSettings: swift),
         // A fake Discord server for development, tests and memory benchmarks.
         .executableTarget(name: "mockcord", swiftSettings: swift),

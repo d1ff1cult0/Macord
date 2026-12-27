@@ -44,6 +44,9 @@ final class Gateway: NSObject, URLSessionWebSocketDelegate {
         }
     }
 
+    /// Discord can hand out a new login while connected; the old one stops working.
+    func renew(token: String) { queue.async { [self] in if active { self.token = token } } }
+
     func disconnect() {
         queue.async { [self] in
             active = false

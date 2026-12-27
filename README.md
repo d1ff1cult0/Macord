@@ -71,7 +71,7 @@ You need a Mac with Apple silicon and macOS 26 or later.
 1. [Download Macord.dmg](https://github.com/d1ff1cult0/Macord/releases/latest/download/Macord.dmg), open it and drag Macord to Applications.
 2. Open it. macOS says it can't check the app, because Macord isn't signed with a paid Apple developer account.
 3. Go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. You only do this once per version.
-4. Sign in on Discord's own login page, or scan the code with Discord on your phone. Macord never sees your password.
+4. Sign in by scanning the code with Discord on your phone. Macord never sees your password.
 
 After an update, macOS may ask again whether Macord may use its Keychain item and the microphone, for the same reason.
 
@@ -106,7 +106,7 @@ swift build && .build/debug/Macord --selftest
 | | |
 | --- | --- |
 | **No browser** | Discord's app is a web page with a copy of Chromium around it. Macord draws text and pictures with the frameworks macOS has already loaded. |
-| **Sign-in happens elsewhere** | The login page needs WebKit, so it runs in a helper that quits when you're done. |
+| **Sign-in happens elsewhere** | The QR code runs in a helper that quits when you're done, and takes its memory with it. |
 | **JSON without objects** | Discord's sign-in data is several megabytes. Macord indexes it in mapped memory, takes what it needs and hands every page back. |
 | **Rows get reused** | A channel with a million messages has a few dozen views. Only the last few channels stay in memory. |
 | **Pictures at their real size** | They're decoded at the size they're shown, in a 12 MB cache, and the rest lives on disk. |
@@ -116,6 +116,9 @@ swift build && .build/debug/Macord --selftest
 There are no third-party libraries. `Sources/Macord/Core` talks to Discord, `UI` draws, `Voice` does calls, `Media` pictures and sound.
 
 ## Status
+
+> [!WARNING]
+> **Signing in may not work right now.** Since December 2026, Discord ends logins within seconds when another client than the one that made them uses them. Versions 0.9.0 and 0.9.1 run into this, and people using other clients report being logged out of Discord elsewhere too. The next version asks for a login of its own instead. Macord always says it's Macord; it won't pose as Discord's app to get around this. If you get logged out, don't keep trying.
 
 This is a beta. **Everything was built and tested against the mock server in this repository. It hasn't been checked against the real Discord yet.** Expect rough edges, and please [report them](https://github.com/d1ff1cult0/Macord/issues).
 

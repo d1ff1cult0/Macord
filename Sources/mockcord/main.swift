@@ -314,6 +314,13 @@ final class Connection {
         }
     }
 
+    private static var renewed = false
+
+    private func close(_ code: Int) {
+        c.send(content: Data([0x88, 2, UInt8(code >> 8), UInt8(code & 255)]), completion: .idempotent)
+        Connection.sockets[ObjectIdentifier(self)] = nil
+    }
+
     func send(op: Int, _ d: Any, event: String? = nil) {
         if event != nil { sequence += 1 }
         let json = try! JSONSerialization.data(withJSONObject: ["op": op, "d": d, "s": event == nil ? NSNull() : sequence as Any, "t": event as Any? ?? NSNull()])
@@ -342,6 +349,16 @@ final class Connection {
         switch j["op"] as? Int {
         case 1: send(op: 11, NSNull())
         case 2:
+            // MOCK_RENEW: hand out a new login, end the session, and from then on only accept the new one.
+            if ProcessInfo.processInfo.environment["MOCK_RENEW"] != nil {
+                print("identify with \(d["token"] as? String ?? "nothing")")
+                if Connection.renewed, d["token"] as? String != "renewed" { close(4004); return }
+                var r = ready()
+                r["auth_token"] = "renewed"
+                send(op: 0, r, event: "READY")
+                if !Connection.renewed { Connection.renewed = true; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.close(4003) } }
+                return
+            }
             send(op: 0, ready(), event: "READY")
             send(op: 0, supplemental(), event: "READY_SUPPLEMENTAL")
         case 4:
