@@ -563,7 +563,7 @@ final class ChannelCell: HoverCell {
             background(selected: false, CGRect(x: 26, y: 1, width: bounds.width - 32, height: bounds.height - 2))
             if Voice.shared.isSpeaking(u.id) { NSColor.systemGreen.setStroke(); let p = NSBezierPath(ovalIn: CGRect(x: 28.5, y: 2.5, width: 23, height: 23)); p.lineWidth = 2; p.stroke() }
             var right = bounds.width - 14
-            for (on, name, color) in [(v.stream, "display", NSColor.systemRed), (v.video, "video.fill", Theme.secondary), (v.selfDeaf || v.deaf, "speaker.slash.fill", v.deaf ? .systemRed : Theme.tertiary), (v.selfMute || v.mute, "mic.slash.fill", v.mute ? .systemRed : Theme.tertiary)] where on {
+            for (on, name, color) in [(v.stream, "display", NSColor.systemRed), (v.video, "video.fill", Theme.secondary), (v.selfDeaf || v.deaf, "speaker.slash.fill", v.deaf ? .systemRed : Theme.secondary), (v.selfMute || v.mute, "mic.slash.fill", v.mute ? .systemRed : Theme.secondary)] where on {
                 Theme.draw(symbol: name, in: CGRect(x: right - 14, y: 0, width: 14, height: bounds.height), size: 9, color: color)
                 right -= 18
             }

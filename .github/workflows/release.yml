@@ -1,0 +1,13 @@
+name: Release
+on:
+  push: { tags: ["v*"] }
+permissions: { contents: write }
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/bundle.sh "${GITHUB_REF_NAME#v}"
+      - run: gh release create "$GITHUB_REF_NAME" dist/Macord.dmg dist/Macord.zip dist/SHA256SUMS.txt --title "Macord ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        env: { GH_TOKEN: "${{ github.token }}" }

@@ -133,7 +133,7 @@ struct RowBuilder {
         let bar = NSColor.tertiaryLabelColor
         if m.type == 19 {
             let r = CGRect(x: x, y: y, width: room, height: 18)
-            l.symbols.append(.init(name: "arrow.turn.up.right", rect: CGRect(x: x - 30, y: y + 2, width: 22, height: 16), size: 10, color: bar))
+            l.symbols.append(.init(name: "arrow.turn.up.right", rect: CGRect(x: x - 30, y: y + 2, width: 22, height: 16), size: 10, color: Theme.secondary))
             if let q = m.reply {
                 avatarPicture(q.author, CGRect(x: x, y: y + 1, width: 16, height: 16))
                 let f = Theme.font(-2, .medium)
