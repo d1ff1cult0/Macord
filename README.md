@@ -32,17 +32,18 @@ AppKit, solid panels and a familiar layout. No browser inside.
 | | Memory | Processes |
 | --- | ---: | ---: |
 | Discord's own app, on the Mac this was written on | 1,051 MB | 8 |
-| **Macord**, just opened | **48 MB** | 1 |
-| **Macord**, after visiting a few servers | **52 MB** | 1 |
-| **Macord**, after a lot of scrolling through pictures | **64 MB** | 1 |
-| **Macord**, nine minutes of non-stop new messages | **54–85 MB** | 1 |
+| **Macord**, just opened | **39–51 MB** | 1 |
+| **Macord**, after visiting a few servers | **47–52 MB** | 1 |
+| **Macord**, after a lot of scrolling through pictures | **59–64 MB** | 1 |
+| **Macord**, a real account in use, window in front | **about 95 MB** | 1 |
+| **Macord**, nine minutes of non-stop new messages | **49–58 MB** | 1 |
 
 With nothing happening, it uses 0.0% CPU.
 
 <details>
 <summary>How this was measured</summary>
 
-Macord: release build, `footprint` (the number Activity Monitor shows), connected to the mock server in this repository with 100 servers, 6,630 channels and 400 people. Discord: the resident memory of all its processes added up, with a real account in normal use. Those are two different measures and two different accounts, so read it as an order of magnitude, not a lab result. A window with nothing in it costs about 17 MB on macOS 26.
+Macord: release build, `footprint` (the number Activity Monitor shows). The real account peaked at 127 MB. The other rows are connected to the mock server in this repository with 100 servers, 6,630 channels and 400 people. Discord: the resident memory of all its processes added up, with a real account in normal use. Those are two different measures and two different accounts, so read it as an order of magnitude, not a lab result. A window with nothing in it costs about 17 MB on macOS 26.
 
 </details>
 
