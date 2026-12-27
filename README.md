@@ -71,7 +71,7 @@ You need a Mac with Apple silicon and macOS 26 or later.
 1. [Download Macord.dmg](https://github.com/d1ff1cult0/Macord/releases/latest/download/Macord.dmg), open it and drag Macord to Applications.
 2. Open it. macOS says it can't check the app, because Macord isn't signed with a paid Apple developer account.
 3. Go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. You only do this once per version.
-4. Sign in by scanning the code with Discord on your phone. Macord never sees your password.
+4. Sign in by scanning the code with Discord on your phone. Discord may ask you to solve a captcha first. Macord never sees your password.
 
 After an update, macOS may ask again whether Macord may use its Keychain item and the microphone, for the same reason.
 
@@ -106,7 +106,7 @@ swift build && .build/debug/Macord --selftest
 | | |
 | --- | --- |
 | **No browser** | Discord's app is a web page with a copy of Chromium around it. Macord draws text and pictures with the frameworks macOS has already loaded. |
-| **Sign-in happens elsewhere** | The QR code runs in a helper that quits when you're done, and takes its memory with it. |
+| **Sign-in happens elsewhere** | The QR code and Discord's captcha run in a helper that quits when you're done. It's the only part that ever loads WebKit. |
 | **JSON without objects** | Discord's sign-in data is several megabytes. Macord indexes it in mapped memory, takes what it needs and hands every page back. |
 | **Rows get reused** | A channel with a million messages has a few dozen views. Only the last few channels stay in memory. |
 | **Pictures at their real size** | They're decoded at the size they're shown, in a 12 MB cache, and the rest lives on disk. |
@@ -126,7 +126,7 @@ Not there yet: soundboard, activities and games in calls, server settings, stage
 
 ## Privacy
 
-Macord talks to Discord, and to jsDelivr for emoji pictures, unless you pick Apple's emoji in Settings. It collects nothing and has no server of its own.
+Macord talks to Discord, to jsDelivr for emoji pictures, unless you pick Apple's emoji in Settings, and to hCaptcha when Discord asks for a captcha. It collects nothing and has no server of its own.
 
 ## Thanks
 

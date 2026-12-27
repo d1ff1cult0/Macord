@@ -247,6 +247,47 @@ func picture(_ seed: String, _ w: Int, _ h: Int, round: Bool = false) -> Data {
 
 var sent = 5000
 
+/// Signing in with a QR code: plays Discord and the phone. It scans and confirms by itself, asks for a captcha
+/// the first time, hangs up like Discord does, and only gives a login to who repeats the request correctly.
+final class Phone {
+    private static var key: SecKey?
+    private let link: Connection
+    private let nonce = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+    init(_ c: Connection) { link = c; c.text(["op": "hello", "timeout_ms": 120000, "heartbeat_interval": 41250]) }
+
+    private static func seal(_ d: Data) -> String { (SecKeyCreateEncryptedData(key!, .rsaEncryptionOAEPSHA256, d as CFData, nil)! as Data).base64EncodedString() }
+    private static func url64(_ d: Data) -> String { d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
+
+    func received(_ j: Object) {
+        switch j["op"] as? String {
+        case "init":
+            let spki = Data(base64Encoded: j["encoded_public_key"] as! String)!
+            Phone.key = SecKeyCreateWithData(spki.dropFirst(24) as CFData, [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic] as CFDictionary, nil)
+            print("phone: a code, key \(Phone.url64(Data(SHA256.hash(data: spki))).prefix(6))")
+            fingerprint = Phone.url64(Data(SHA256.hash(data: spki)))
+            link.text(["op": "nonce_proof", "encrypted_nonce": Phone.seal(nonce)])
+        case "nonce_proof":
+            guard j["nonce"] as? String == Phone.url64(nonce) else { print("phone: WRONG nonce"); link.close(4000); return }
+            link.text(["op": "pending_remote_init", "fingerprint": fingerprint])
+            after(1) { $0.link.text(["op": "pending_ticket", "encrypted_user_payload": Phone.seal(Data("1:0:0:mock".utf8))]) }
+            after(2) { $0.link.text(["op": "pending_login", "ticket": "ticket"]) }
+            after(2.1) { $0.link.close(1000) }
+        default: break
+        }
+    }
+    private var fingerprint = ""
+    private func after(_ s: Double, _ f: @escaping (Phone) -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s) { f(self) } }
+
+    static func login(_ h: [String: String], _ body: Object) -> (Int, Object) {
+        let me = (h["x-super-properties"].flatMap { Data(base64Encoded: $0) }.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? Object)?["browser"] as? String ?? "nobody"
+        guard body["ticket"] as? String == "ticket" else { return (400, ["message": "wrong ticket"]) }
+        let ok = h["x-captcha-key"] == "mock site a+/=<b>" && h["x-captcha-session-id"] == "session" && h["x-captcha-rqtoken"] == "rqtoken"
+        print("phone: login for \(me), \(h["user-agent"] ?? "?"), captcha \(h["x-captcha-key"] == nil ? "missing" : ok ? "right" : "WRONG")")
+        if ok { return (200, ["encrypted_token": seal(Data("mock-login".utf8))]) }
+        return (400, ["captcha_key": ["captcha-required"], "captcha_service": "hcaptcha", "captcha_sitekey": "site", "captcha_session_id": "session", "captcha_rqdata": "a+/=<b>", "captcha_rqtoken": "rqtoken"])
+    }
+}
+
 final class Connection {
     let c: NWConnection
     var buffer = Data()
@@ -283,12 +324,19 @@ final class Connection {
             isSocket = true
             deflateInit_(&deflater, 6, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
             Connection.sockets[ObjectIdentifier(self)] = self
+            if first[1].hasPrefix("/remote-auth") { phone = Phone(self); return }
             send(op: 10, ["heartbeat_interval": 41250])
             return
         }
         let url = URLComponents(string: first[1])!
         var query: [String: String] = [:]
         url.queryItems?.forEach { query[$0.name] = $0.value }
+        if url.path.hasSuffix("/remote-auth/login") {
+            let (status, answer) = Phone.login(headers, (try? JSONSerialization.jsonObject(with: body)) as? Object ?? [:])
+            let data = try! JSONSerialization.data(withJSONObject: answer)
+            c.send(content: Data("HTTP/1.1 \(status) OK\r\nContent-Type: application/json\r\nContent-Length: \(data.count)\r\n\r\n".utf8) + data, completion: .idempotent)
+            return
+        }
         let (status, data, type) = route(first[0], url.path, query, (try? JSONSerialization.jsonObject(with: body)) as? Object ?? [:])
         c.send(content: Data("HTTP/1.1 \(status) OK\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\n\r\n".utf8) + data, completion: .idempotent)
         if !buffer.isEmpty { self.http() }
@@ -307,7 +355,7 @@ final class Connection {
             var payload = Array(all[(offset + (masked ? 4 : 0))...])
             if masked { for i in payload.indices { payload[i] ^= all[offset + i % 4] } }
             switch b[0] & 0x0F {
-            case 1: if let j = (try? JSONSerialization.jsonObject(with: Data(payload))) as? Object { received(j) }
+            case 1: if let j = (try? JSONSerialization.jsonObject(with: Data(payload))) as? Object { if let phone { phone.received(j) } else { received(j) } }
             case 8: c.cancel(); Connection.sockets[ObjectIdentifier(self)] = nil; return
             default: break
             }
@@ -315,8 +363,14 @@ final class Connection {
     }
 
     private static var renewed = false
+    private var phone: Phone?
 
-    private func close(_ code: Int) {
+    func text(_ d: Object) {
+        let j = [UInt8](try! JSONSerialization.data(withJSONObject: d))
+        c.send(content: Data([0x81] + (j.count < 126 ? [UInt8(j.count)] : [126, UInt8(j.count >> 8), UInt8(j.count & 255)]) + j), completion: .idempotent)
+    }
+
+    func close(_ code: Int) {
         c.send(content: Data([0x88, 2, UInt8(code >> 8), UInt8(code & 255)]), completion: .idempotent)
         Connection.sockets[ObjectIdentifier(self)] = nil
     }
