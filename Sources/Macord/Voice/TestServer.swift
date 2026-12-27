@@ -138,6 +138,8 @@ final class TestVoiceServer {
             guard let first = present.first else { return }
             r.leaves = [first.user]
             r.epoch = 0
+            // Keys can arrive in another order than people do, so start over with who's in.
+            for o in r.clients { o.member = false }
             first.member = true
         }
         let adds = present.filter { !$0.member }, removes = r.leaves.compactMap { $0 }.filter { u in !present.contains { $0.user == u } }
