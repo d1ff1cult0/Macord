@@ -59,6 +59,8 @@ final class AvatarView: NSView {
         needsDisplay = true
     }
 
+    /// On the darker panels, so the gap around the dot matches.
+    var isOnBase = false
     var status: Status? {
         didSet {
             guard status != oldValue || dot == nil else { return }
@@ -68,7 +70,7 @@ final class AvatarView: NSView {
         }
     }
 
-    private func paint(_ s: Status) { dot?.contents = StatusMark.image(s, dark: isDark) }
+    private func paint(_ s: Status) { dot?.contents = StatusMark.image(s, dark: isDark, base: isOnBase) }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); if let status { paint(status) } }
 
     override func layout() {
@@ -151,7 +153,7 @@ class HoverCell: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override func setFrameSize(_ s: NSSize) { if s != frame.size { needsDisplay = true }; super.setFrameSize(s) }
 
-    func background(selected: Bool, _ r: CGRect, radius: CGFloat = 9) {
+    func background(selected: Bool, _ r: CGRect, radius: CGFloat = 8) {
         guard selected || hovering else { return }
         (selected ? NSColor.secondarySystemFill : Theme.fill).setFill()
         NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
@@ -162,13 +164,13 @@ class HoverCell: NSView {
 enum StatusMark {
     private static var cache: [Int: CGImage] = [:]
 
-    static func image(_ s: Status, dark: Bool) -> CGImage? {
-        let key = Int(s.rawValue) * 2 + (dark ? 1 : 0)
+    static func image(_ s: Status, dark: Bool, base: Bool = false) -> CGImage? {
+        let key = Int(s.rawValue) * 4 + (dark ? 1 : 0) + (base ? 2 : 0)
         if let i = cache[key] { return i }
         let n: CGFloat = 36
         guard let c = CGContext(data: nil, width: Int(n), height: Int(n), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
-            let back = NSColor.windowBackgroundColor.cgColor
+            let back = (base ? Theme.base : Theme.chat).cgColor
             let r = CGRect(x: 6, y: 6, width: n - 12, height: n - 12)
             c.setFillColor(back)
             c.fillEllipse(in: CGRect(x: 0, y: 0, width: n, height: n))

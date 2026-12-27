@@ -8,22 +8,21 @@ final class SidebarController: NSViewController {
     private let voice = VoicePanel()
 
     override func loadView() {
-        view = NSView()
+        view = Panel(Theme.base)
         addChild(rail)
         addChild(channels)
         for v in [rail.view, channels.view] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         let bottom = NSStackView(views: [voice, user])
         bottom.orientation = .vertical
         bottom.spacing = 0
-        // One floating card across both columns.
-        let card = NSGlassEffectView()
-        card.cornerRadius = 18
+        // One card across both columns.
+        let card = Panel(Theme.raised, border: Theme.line, radius: 8)
         card.contentView = bottom
         card.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(card)
         NSLayoutConstraint.activate([
-            rail.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), rail.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), rail.view.widthAnchor.constraint(equalToConstant: 66), rail.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            channels.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), channels.view.leadingAnchor.constraint(equalTo: rail.view.trailingAnchor), channels.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), channels.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            rail.view.topAnchor.constraint(equalTo: view.topAnchor), rail.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), rail.view.widthAnchor.constraint(equalToConstant: 66), rail.view.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -8),
+            channels.view.topAnchor.constraint(equalTo: view.topAnchor), channels.view.leadingAnchor.constraint(equalTo: rail.view.trailingAnchor), channels.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), channels.view.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -8),
             card.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8), card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), card.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8),
             voice.widthAnchor.constraint(equalTo: bottom.widthAnchor), user.widthAnchor.constraint(equalTo: bottom.widthAnchor),
         ])
@@ -47,7 +46,7 @@ final class RailController: NSViewController, NSTableViewDataSource, NSTableView
         table.clicked = { [weak self] in self?.click($0) }
         table.menuFor = { [weak self] in self?.menu($0) }
         table.registerForDraggedTypes([RailController.drag])
-        let s = table.scrolling(insets: NSEdgeInsets(top: 4, left: 0, bottom: 78, right: 0))
+        let s = table.scrolling(insets: NSEdgeInsets(top: 4, left: 0, bottom: 6, right: 0))
         s.hasVerticalScroller = false
         view = s
         Store.shared.observe(self) { [weak self] c in
@@ -208,7 +207,7 @@ private final class RailCell: HoverCell {
     private var row = RailController.Row.line
     private let marks = RailMarks()
 
-    override init(_ id: String) { super.init(id); addSubview(icon); addSubview(marks) }
+    override init(_ id: String) { super.init(id); icon.isOnBase = true; addSubview(icon); addSubview(marks) }
     required init?(coder: NSCoder) { fatalError() }
 
     func show(_ r: RailController.Row) {
@@ -266,7 +265,7 @@ private final class RailCell: HoverCell {
 
     override func draw(_ d: NSRect) {
         let accent = NSColor.controlAccentColor
-        func tile(_ fill: NSColor) { fill.setFill(); NSBezierPath(roundedRect: box, xRadius: 14, yRadius: 14).fill() }
+        func tile(_ fill: NSColor) { fill.setFill(); NSBezierPath(roundedRect: box, xRadius: 13, yRadius: 13).fill() }
         switch row {
         case .line: NSColor.separatorColor.setFill(); CGRect(x: 22, y: 5, width: 24, height: 1).fill()
         case .home:
@@ -335,15 +334,17 @@ final class ChannelListController: NSViewController, NSTableViewDataSource, NSTa
         heading.lineBreakMode = .byTruncatingTail
         heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         menuButton = IconButton("chevron.down", "Server menu", size: 12) { [weak self] in self?.headerMenu() }
-        let scroll = table.scrolling(insets: NSEdgeInsets(top: 2, left: 0, bottom: 82, right: 0))
+        let scroll = table.scrolling(insets: NSEdgeInsets(top: 8, left: 0, bottom: 6, right: 0))
         find = TextButton("Find or start a conversation") { QuickSwitcher.show() }
         find.controlSize = .regular
-        for v in [heading, menuButton!, find!, scroll] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
+        let line = Panel(Theme.line)
+        for v in [heading, menuButton!, find!, scroll, line] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo: view.topAnchor, constant: 8), heading.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
+            line.topAnchor.constraint(equalTo: view.topAnchor, constant: HeaderBar.height - 1), line.heightAnchor.constraint(equalToConstant: 1), line.leadingAnchor.constraint(equalTo: view.leadingAnchor), line.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            heading.centerYAnchor.constraint(equalTo: view.topAnchor, constant: HeaderBar.height / 2), heading.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
             menuButton.leadingAnchor.constraint(greaterThanOrEqualTo: heading.trailingAnchor, constant: 4), menuButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), menuButton.centerYAnchor.constraint(equalTo: heading.centerYAnchor), menuButton.widthAnchor.constraint(equalToConstant: 26), menuButton.heightAnchor.constraint(equalToConstant: 26),
             find.centerYAnchor.constraint(equalTo: heading.centerYAnchor), find.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4), find.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
-            scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 10), scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scroll.topAnchor.constraint(equalTo: line.bottomAnchor), scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         Store.shared.observe(self) { [weak self] c in self?.changed(c) }
     }
@@ -365,7 +366,7 @@ final class ChannelListController: NSViewController, NSTableViewDataSource, NSTa
     private func draw(_ i: Int) { (table.view(atColumn: 0, row: i, makeIfNecessary: false) as? ChannelCell)?.show(rows[i]) }
 
     func reload(scrollToTop: Bool = false) {
-        if scrollToTop { rebuild(); table.scroll(CGPoint(x: 0, y: -2)); return }
+        if scrollToTop { rebuild(); table.scroll(CGPoint(x: 0, y: -8)); return }
         guard !pending else { return }
         pending = true
         DispatchQueue.main.async { [self] in pending = false; rebuild() }
@@ -467,7 +468,7 @@ final class ChannelCell: HoverCell {
 
     func show(_ r: ChannelListController.Row) {
         row = r
-        if identifier?.rawValue == "dm", avatar == nil { avatar = AvatarView(); addSubview(avatar!) }
+        if identifier?.rawValue == "dm", avatar == nil { avatar = AvatarView(); avatar!.isOnBase = true; addSubview(avatar!) }
         switch r {
         case .dm(let c): avatar?.show(c); setAccessibilityLabel(Store.shared.title(c))
         case .person(let u, _, let c): avatar?.show(u, guild: c.guildID); setAccessibilityLabel(Store.shared.name(u, in: c.guildID))
@@ -657,7 +658,6 @@ final class StatusEditor: SheetController {
         emoji = c?.emoji
         text = field("What's going on?", c?.text ?? "")
         pick = NSButton(title: emoji.map { $0.id == 0 ? $0.name : ":\($0.name):" } ?? "🙂", target: self, action: #selector(choose))
-        pick.bezelStyle = .glass
         let row = NSStackView(views: [pick, text])
         add(row)
         until.addItems(withTitles: ["Don't clear", "30 minutes", "1 hour", "4 hours", "Today"])

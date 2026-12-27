@@ -214,7 +214,7 @@ final class MessageList: NSView {
     private var anchor: Position?
     private var focus: Position?
     private var hover: Snowflake = 0
-    private let hoverBar = NSGlassEffectView()
+    private let hoverBar = Panel(Theme.raised, border: Theme.line, radius: 8)
     private let hoverStack = NSStackView()
     private var quiet = false
     /// Each message stands alone and a click goes to it. For search results, pins and the inbox.
@@ -242,7 +242,6 @@ final class MessageList: NSView {
         hoverStack.spacing = 0
         hoverStack.edgeInsets = NSEdgeInsets(top: 0, left: 5, bottom: 0, right: 5)
         hoverBar.contentView = hoverStack
-        hoverBar.cornerRadius = 15
         hoverBar.isHidden = true
         document.addSubview(hoverBar)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))

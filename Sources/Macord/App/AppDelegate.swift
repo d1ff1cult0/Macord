@@ -68,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func back(_ s: Any?) { nav?.back(s) }
     @objc func forward(_ s: Any?) { nav?.forward(s) }
     @objc func findInChannel(_ s: Any?) { nav?.find(s) }
+    @objc func channels(_ s: Any?) { nav?.toggleChannels() }
     @objc func members(_ s: Any?) { nav?.toggleMembers(s) }
     @objc func pins(_ s: Any?) { nav?.showPins(s) }
     @objc func threads(_ s: Any?) { nav?.showThreads(s) }
@@ -148,7 +149,7 @@ enum MainMenu {
         edit.append(item("Search Messages", #selector(d.findInChannel), "f"))
         bar.addItem(menu("Edit", edit))
         var view: [NSMenuItem] = []
-        view.append(item("Show or Hide Sidebar", #selector(NSSplitViewController.toggleSidebar), "s", [.command, .control]))
+        view.append(item("Show or Hide Sidebar", #selector(d.channels), "s", [.command, .control]))
         view.append(item("Show or Hide Members", #selector(d.members), "m", [.command, .option]))
         view.append(item("Pinned Messages", #selector(d.pins), "p", [.command, .shift]))
         view.append(item("Threads", #selector(d.threads), "t", [.command, .shift]))

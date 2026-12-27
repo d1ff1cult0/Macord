@@ -37,8 +37,6 @@ final class Ringer {
         detail.textColor = Theme.secondary
         func round(_ symbol: String, _ tip: String, _ color: NSColor, _ f: @escaping () -> Void) -> IconButton {
             let b = IconButton(symbol, tip, size: 17, bordered: true, f)
-            b.controlSize = .extraLarge
-            b.borderShape = .circle
             b.bezelColor = color
             b.contentTintColor = .white
             return b
@@ -61,9 +59,8 @@ final class Ringer {
         all.setCustomSpacing(10, after: avatar)
         all.setCustomSpacing(16, after: detail)
         all.edgeInsets = .init(top: 22, left: 34, bottom: 22, right: 34)
-        let glass = NSGlassEffectView()
-        glass.cornerRadius = 28
-        glass.contentView = all
+        let card = Panel(Theme.raised, border: Theme.line, radius: 12)
+        card.contentView = all
         let size = CGSize(width: max(230, all.fittingSize.width), height: all.fittingSize.height)
         let p = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         p.isReleasedWhenClosed = false
@@ -73,7 +70,7 @@ final class Ringer {
         p.hasShadow = true
         p.isMovableByWindowBackground = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        p.contentView = glass
+        p.contentView = card
         if let v = NSScreen.main?.visibleFrame { p.setFrameOrigin(CGPoint(x: v.maxX - size.width - 18, y: v.maxY - size.height - 18)) }
         p.orderFrontRegardless()
         panel = p

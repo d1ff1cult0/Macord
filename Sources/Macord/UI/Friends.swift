@@ -1,26 +1,27 @@
 import AppKit
 
 final class FriendsController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
-    private let tabs = NSSegmentedControl(labels: ["Online", "All", "Pending", "Blocked", "Requests"], trackingMode: .selectOne, target: nil, action: nil)
-    private let search = NSSearchField()
+    private let tabs = FlatTabs(["Online", "All", "Pending", "Blocked", "Requests"])
+    /// The tabs and Add Friend, for the bar above.
+    private(set) lazy var bar: NSView = {
+        let add = TextButton("Add Friend") { [weak self] in self?.add() }
+        add.bezelColor = .controlAccentColor
+        add.controlSize = .regular
+        tabs.changed = { [weak self] in self?.reload() }
+        let s = NSStackView(views: [tabs, add])
+        s.spacing = 12
+        s.frame.size = s.fittingSize
+        return s
+    }()
+    private let search = SearchField()
     private let table = ListTable()
     private let count = NSTextField(labelWithString: "")
     private let empty = NSTextField(labelWithString: "")
     private var rows: [Snowflake] = []
-    private var tab: Int { tabs.selectedSegment }
+    private var tab: Int { tabs.selected }
 
     override func loadView() {
         view = NSView()
-        tabs.selectedSegment = 0
-        tabs.target = self
-        tabs.action = #selector(reload)
-        tabs.controlSize = .large
-        let add = TextButton("Add Friend") { [weak self] in self?.add() }
-        add.bezelColor = .controlAccentColor
-        let top = NSStackView(views: [tabs, add, NSView()])
-        top.spacing = 12
-        search.placeholderString = "Search"
-        search.controlSize = .large
         search.delegate = self
         count.font = Theme.font(-1, .medium)
         count.textColor = Theme.secondary
@@ -33,11 +34,10 @@ final class FriendsController: NSViewController, NSTableViewDataSource, NSTableV
         table.menuFor = { [weak self] i in self?.rows[safe: i].flatMap(Store.shared.user).map { Menus.user($0, guild: 0, voice: nil) } }
         let scroll = table.scrolling()
         empty.textColor = Theme.secondary
-        for v in [top, search, count, scroll, empty] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
+        for v in [search, count, scroll, empty] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         NSLayoutConstraint.activate([
-            top.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12), top.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20), top.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            search.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 12), search.leadingAnchor.constraint(equalTo: top.leadingAnchor), search.trailingAnchor.constraint(equalTo: top.trailingAnchor),
-            count.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 14), count.leadingAnchor.constraint(equalTo: top.leadingAnchor),
+            search.topAnchor.constraint(equalTo: view.topAnchor, constant: 14), search.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20), search.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            count.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 14), count.leadingAnchor.constraint(equalTo: search.leadingAnchor),
             scroll.topAnchor.constraint(equalTo: count.bottomAnchor, constant: 8), scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             empty.centerXAnchor.constraint(equalTo: view.centerXAnchor), empty.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         ])
@@ -45,7 +45,7 @@ final class FriendsController: NSViewController, NSTableViewDataSource, NSTableV
         reload()
     }
 
-    func showRequests() { tabs.selectedSegment = 4; reload() }
+    func showRequests() { tabs.select(4); reload() }
     func controlTextDidChange(_ n: Notification) { reload() }
 
     private func add() {
@@ -55,7 +55,7 @@ final class FriendsController: NSViewController, NSTableViewDataSource, NSTableV
         }
     }
 
-    @objc func reload() {
+    func reload() {
         guard isViewLoaded else { return }
         let s = Store.shared
         let t = tab, q = search.stringValue.lowercased()
@@ -74,7 +74,7 @@ final class FriendsController: NSViewController, NSTableViewDataSource, NSTableV
             }
         }
         let pending = s.relationships.values.filter { $0 == .incoming }.count
-        tabs.setLabel(pending > 0 ? "Pending (\(pending))" : "Pending", forSegment: 2)
+        tabs.rename(2, pending > 0 ? "Pending (\(pending))" : "Pending")
         count.stringValue = "\(["Online", "All friends", "Pending", "Blocked", "Message requests"][t]) – \(rows.count)"
         empty.stringValue = rows.isEmpty ? (q.isEmpty ? ["Nobody is online right now", "No friends here yet", "No pending requests", "You haven't blocked anyone", "No message requests"][t] : "Nobody by that name") : ""
         table.reloadData()
@@ -147,7 +147,7 @@ private final class FriendCell: HoverCell {
         for (i, b) in buttons.reversed().enumerated() { b.frame = CGRect(x: bounds.width - 48 - CGFloat(i) * 42, y: 11, width: 36, height: 36) }
     }
     override func draw(_ d: NSRect) {
-        NSColor.separatorColor.setFill()
+        Theme.line.setFill()
         CGRect(x: 12, y: 0, width: bounds.width - 24, height: 1).fill()
         background(selected: false, bounds.insetBy(dx: 4, dy: 2), radius: 10)
         let right = bounds.width - 160, f = Theme.font(0, .semibold)
@@ -184,7 +184,7 @@ final class ForumController: NSViewController, NSTableViewDataSource, NSTableVie
         let scroll = table.scrolling()
         for v in [top, scroll] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         NSLayoutConstraint.activate([
-            top.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12), top.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20), top.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            top.topAnchor.constraint(equalTo: view.topAnchor, constant: 12), top.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20), top.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 10), scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         scroll.contentView.postsBoundsChangedNotifications = true

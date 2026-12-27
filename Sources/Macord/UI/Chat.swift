@@ -1,12 +1,12 @@
 import AppKit
 
-/// One channel: its messages, and the composer floating over them.
+/// One channel: its messages, and the composer below them.
 final class ChatController: NSViewController, MessageListDelegate, ComposerDelegate {
     let list = MessageList()
     let composer = Composer()
-    private let banner = NSGlassEffectView()
+    private let banner = Panel(.controlAccentColor, radius: 8)
     private var bannerButton: NSButton!
-    private let present = NSGlassEffectView()
+    private let present = Panel(Theme.raised, border: Theme.line, radius: 8)
     private var presentButton: NSButton!
     private let notice = NSTextField(wrappingLabelWithString: "")
     private let call = CallView()
@@ -29,6 +29,7 @@ final class ChatController: NSViewController, MessageListDelegate, ComposerDeleg
         view.addSubview(composer)
 
         bannerButton = pill(banner, #selector(readAll))
+        bannerButton.contentTintColor = .white
         presentButton = pill(present, #selector(goToPresent))
         presentButton.title = "Jump to newest"
         presentButton.image = Theme.symbol("arrow.down", 11)
@@ -40,12 +41,11 @@ final class ChatController: NSViewController, MessageListDelegate, ComposerDeleg
         Store.shared.observe(self) { [weak self] in self?.changed($0) }
     }
 
-    private func pill(_ g: NSGlassEffectView, _ a: Selector) -> NSButton {
+    private func pill(_ g: Panel, _ a: Selector) -> NSButton {
         let b = NSButton(title: "", target: self, action: a)
         b.isBordered = false
         b.font = Theme.font(-1, .medium)
         g.contentView = b
-        g.cornerRadius = 15
         g.isHidden = true
         view.addSubview(g)
         return b
@@ -53,17 +53,16 @@ final class ChatController: NSViewController, MessageListDelegate, ComposerDeleg
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        let b = view.bounds, safe = view.safeAreaInsets
+        let b = view.bounds
         let ch = composer.fittingHeight
-        composer.frame = CGRect(x: 14, y: 4, width: b.width - 28, height: ch)
+        composer.frame = CGRect(x: 12, y: 4, width: b.width - 24, height: ch)
         composer.needsLayout = true
         let callHeight = call.isHidden ? 0 : call.preferredHeight(in: b.size)
-        call.frame = CGRect(x: 0, y: b.height - safe.top - callHeight, width: b.width, height: callHeight)
-        list.frame = CGRect(x: 0, y: 0, width: b.width, height: b.height - (callHeight > 0 ? callHeight + safe.top : 0))
-        list.topInset = callHeight > 0 ? 0 : safe.top
-        list.bottomInset = ch + 6
+        call.frame = CGRect(x: 0, y: b.height - callHeight, width: b.width, height: callHeight)
+        list.frame = CGRect(x: 0, y: ch + 4, width: b.width, height: max(0, b.height - callHeight - ch - 4))
+        list.bottomInset = 8
         let bw = bannerButton.fittingSize.width + 30
-        banner.frame = CGRect(x: (b.width - bw) / 2, y: list.frame.maxY - (callHeight > 0 ? 0 : safe.top) - 40, width: bw, height: 30)
+        banner.frame = CGRect(x: (b.width - bw) / 2, y: list.frame.maxY - 40, width: bw, height: 30)
         let pw = presentButton.fittingSize.width + 30
         present.frame = CGRect(x: (b.width - pw) / 2, y: ch + 14, width: pw, height: 30)
         notice.frame = CGRect(x: 60, y: b.midY - 40, width: b.width - 120, height: 80)

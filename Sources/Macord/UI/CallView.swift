@@ -18,8 +18,6 @@ final class CallView: NSView {
         join = TextButton("Join", prominent: false) { [weak self] in if let c = self?.channel { Voice.shared.join(c) } }
         func round(_ s: String, _ t: String, _ f: @escaping () -> Void) -> IconButton {
             let b = IconButton(s, t, size: 16, bordered: true, f)
-            b.controlSize = .extraLarge
-            b.borderShape = .circle
             return b
         }
         mic = round("mic.fill", "Mute") { Voice.shared.toggleMute() }
@@ -30,10 +28,15 @@ final class CallView: NSView {
         leave.bezelColor = Theme.danger
         leave.contentTintColor = .white
         controls.spacing = 10
+        controls.frame = CGRect(x: 0, y: 0, width: 400, height: 44)
         [join, mic, ears, camera, share, leave].forEach(controls.addArrangedSubview)
         status.font = Theme.font(-2)
         status.textColor = Theme.secondary
         status.alignment = .center
+        let back = Panel(Theme.base)
+        back.frame = bounds
+        back.autoresizingMask = [.width, .height]
+        addSubview(back)
         addSubview(controls)
         addSubview(status)
         Voice.shared.observeSpeaking(self) { [weak self] in self?.tiles.forEach { $0.needsDisplay = true } }

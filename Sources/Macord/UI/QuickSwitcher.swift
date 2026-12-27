@@ -15,7 +15,7 @@ final class QuickSwitcher: NSViewController, NSTableViewDataSource, NSTableViewD
     static func show(title: String = "Where to?", people: Bool = false, _ picked: ((Channel) -> Void)? = nil) {
         panel?.close()
         guard let w = Navigator.shared?.window, Store.shared.isReady else { return }
-        let p = Panel(contentRect: CGRect(x: 0, y: 0, width: 520, height: 400), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let p = Floating(contentRect: CGRect(x: 0, y: 0, width: 520, height: 400), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         p.contentViewController = QuickSwitcher(title, people, picked)
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -28,7 +28,7 @@ final class QuickSwitcher: NSViewController, NSTableViewDataSource, NSTableViewD
         panel = p
     }
 
-    private final class Panel: NSPanel {
+    private final class Floating: NSPanel {
         override var canBecomeKey: Bool { true }
         override func resignKey() { super.resignKey(); QuickSwitcher.dismiss() }
         override func cancelOperation(_ s: Any?) { QuickSwitcher.dismiss() }
@@ -46,10 +46,10 @@ final class QuickSwitcher: NSViewController, NSTableViewDataSource, NSTableViewD
     required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
-        let glass = NSGlassEffectView(frame: CGRect(x: 0, y: 0, width: 520, height: 400))
-        glass.cornerRadius = 24
+        let back = Panel(Theme.raised, border: Theme.line, radius: 12)
+        back.frame = CGRect(x: 0, y: 0, width: 520, height: 400)
         let v = NSView()
-        glass.contentView = v
+        back.contentView = v
         field.placeholderString = people ? "Find someone" : prompt
         field.font = .systemFont(ofSize: 19)
         field.isBordered = false
@@ -75,7 +75,7 @@ final class QuickSwitcher: NSViewController, NSTableViewDataSource, NSTableViewD
             field.topAnchor.constraint(equalTo: v.topAnchor, constant: 18), field.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 22), field.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -22),
             s.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 12), s.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 4), s.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -4), s.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -10),
         ])
-        view = glass
+        view = back
         update()
     }
     override func viewDidAppear() { view.window?.makeFirstResponder(field) }

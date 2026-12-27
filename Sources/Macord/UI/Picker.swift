@@ -51,8 +51,8 @@ final class Picker: NSViewController, NSTableViewDataSource, NSTableViewDelegate
     private let only: Bool
     private unowned let popover: NSPopover
     private let then: (Pick) -> Void
-    private let search = NSSearchField()
-    private let tabs = NSSegmentedControl(labels: ["Emoji", "GIFs", "Stickers"], trackingMode: .selectOne, target: nil, action: nil)
+    private let search = SearchField()
+    private let tabs = FlatTabs(["Emoji", "GIFs", "Stickers"])
     private let table = NSTableView()
     private let hint = NSTextField(labelWithString: "")
     private var rows: [Row] = []
@@ -67,12 +67,11 @@ final class Picker: NSViewController, NSTableViewDataSource, NSTableViewDelegate
     required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
-        let v = NSView(frame: CGRect(x: 0, y: 0, width: 408, height: 440))
+        let v = Backdrop(frame: CGRect(x: 0, y: 0, width: 408, height: 440))
         search.sendsSearchStringImmediately = false
         search.delegate = self
-        tabs.selectedSegment = tab.rawValue
-        tabs.target = self
-        tabs.action = #selector(switched)
+        tabs.select(tab.rawValue)
+        tabs.changed = { [weak self] in self?.switched() }
         tabs.isHidden = only
         table.addTableColumn(NSTableColumn(identifier: .init("c")))
         table.headerView = nil
@@ -111,7 +110,7 @@ final class Picker: NSViewController, NSTableViewDataSource, NSTableViewDelegate
     override func viewDidAppear() { view.window?.makeFirstResponder(search) }
     func popoverDidClose(_ n: Notification) { rows = []; standard = []; table.reloadData(); Memory.trim() }
 
-    @objc private func switched() { tab = Tab(rawValue: tabs.selectedSegment)!; search.stringValue = ""; reload(); view.window?.makeFirstResponder(search) }
+    private func switched() { tab = Tab(rawValue: tabs.selected)!; search.stringValue = ""; reload(); view.window?.makeFirstResponder(search) }
     func controlTextDidChange(_ n: Notification) { if tab == .gifs { request += 1; let r = request; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in if self?.request == r { self?.reload() } } } else { reload() } }
 
     func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {

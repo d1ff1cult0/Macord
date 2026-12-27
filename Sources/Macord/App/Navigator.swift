@@ -1,20 +1,22 @@
 import AppKit
 
 /// The main window, and every way of getting somewhere in it.
-final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFieldDelegate, NSToolbarItemValidation {
+final class Navigator: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     static private(set) var shared: Navigator?
 
     let window: NSWindow
     let chat = ChatController()
     private let sidebar = SidebarController()
     private let inspector = InspectorController()
-    private let split = NSSplitViewController()
+    private let split = NSSplitViewController(), inner = NSSplitViewController()
     private let content = NSViewController()
+    private var header: HeaderBar!
+    private var strip: TitleStrip!
+    private var channelsItem: NSSplitViewItem!
     private var friends: FriendsController?
     private var forum: ForumController?
     private var membersItem: NSSplitViewItem!
     private weak var shown: NSViewController?
-    private var searchItem: NSSearchToolbarItem?
 
     /// The server on screen, or 0 for direct messages.
     private(set) var guild: Snowflake = 0
@@ -32,32 +34,47 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
         super.init()
         for (k, v) in UserDefaults.standard.dictionary(forKey: "lastChannels") as? [String: String] ?? [:] { if let a = UInt64(k), let b = UInt64(v) { lastChannel[a] = b } }
 
-        content.view = NSView()
-        let side = NSSplitViewItem(sidebarWithViewController: sidebar)
-        side.minimumThickness = 250
-        side.maximumThickness = 400
-        side.canCollapse = true
+        header = HeaderBar(self)
+        strip = TitleStrip { [weak self] in self?.toggle(.inbox) }
+        content.view = Panel(Theme.chat)
         let middle = NSSplitViewItem(viewController: content)
-        middle.minimumThickness = 380
-        membersItem = NSSplitViewItem(inspectorWithViewController: inspector)
-        membersItem.minimumThickness = 220
+        middle.minimumThickness = 300
+        membersItem = NSSplitViewItem(viewController: inspector)
+        membersItem.minimumThickness = 190
         membersItem.maximumThickness = 420
+        membersItem.canCollapse = true
+        membersItem.holdingPriority = .init(260)
         membersItem.isCollapsed = UserDefaults.standard.bool(forKey: "hideMembers")
-        [side, middle, membersItem].forEach(split.addSplitViewItem)
-        split.splitView.autosaveName = "main"
+        [middle, membersItem].forEach(inner.addSplitViewItem)
+        inner.splitView.dividerStyle = .thin
+        inner.splitView.autosaveName = "conversation"
 
-        window.contentViewController = split
+        // The bar runs over the conversation and the member list alike.
+        let right = NSViewController()
+        right.view = Navigator.stacked(header, HeaderBar.height, inner.view)
+        right.addChild(inner)
+        channelsItem = NSSplitViewItem(viewController: sidebar)
+        channelsItem.minimumThickness = 220
+        channelsItem.maximumThickness = 400
+        channelsItem.canCollapse = true
+        channelsItem.holdingPriority = .init(260)
+        [channelsItem, NSSplitViewItem(viewController: right)].forEach(split.addSplitViewItem)
+        split.splitView.dividerStyle = .thin
+        split.splitView.autosaveName = "window"
+
+        let root = NSViewController()
+        root.view = Navigator.stacked(strip, TitleStrip.height, split.view)
+        root.addChild(split)
+        window.contentViewController = root
         window.setContentSize(CGSize(width: 1180, height: 760))
-        window.minSize = CGSize(width: 680, height: 420)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.backgroundColor = Theme.base
+        window.minSize = CGSize(width: 720, height: 420)
         window.title = "Macord"
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.delegate = self
-        let t = NSToolbar(identifier: "main")
-        t.delegate = self
-        t.displayMode = .iconOnly
-        window.toolbar = t
-        window.toolbarStyle = .unified
         window.center()
         window.setFrameAutosaveName("main")
 
@@ -69,6 +86,16 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
         Navigator.shared = self
         window.makeKeyAndOrderFront(nil)
         if s.isReady { restore() } else { sidebar.channels.reload() }
+    }
+
+    private static func stacked(_ top: NSView, _ h: CGFloat, _ rest: NSView) -> NSView {
+        let v = NSView()
+        for x in [top, rest] { x.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(x) }
+        NSLayoutConstraint.activate([
+            top.topAnchor.constraint(equalTo: v.topAnchor), top.heightAnchor.constraint(equalToConstant: h), top.leadingAnchor.constraint(equalTo: v.leadingAnchor), top.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            rest.topAnchor.constraint(equalTo: top.bottomAnchor), rest.bottomAnchor.constraint(equalTo: v.bottomAnchor), rest.leadingAnchor.constraint(equalTo: v.leadingAnchor), rest.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+        ])
+        return v
     }
 
     var inspectorVisible: Bool { !membersItem.isCollapsed && window.isVisible }
@@ -93,7 +120,7 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
         sidebar.channels.reload()
         sidebar.rail.selectionChanged()
         chat.voiceChanged()
-        updateToolbar()
+        updateBar()
     }
 
     private func restore() {
@@ -140,7 +167,7 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
             swap(chat)
             chat.open(c, at: message)
         }
-        if changedGuild, case .search = inspector.mode { searchItem?.searchField.stringValue = ""; inspector.show(.members) }
+        if changedGuild { header.search.stringValue = ""; if case .search = inspector.mode { inspector.show(.members) } }
         if changedGuild { sidebar.channels.reload(scrollToTop: true) }
         sidebar.channels.selectionChanged()
         sidebar.rail.selectionChanged()
@@ -239,21 +266,28 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
     func inspect(_ m: InspectorController.Mode) {
         if membersItem.isCollapsed { membersItem.animator().isCollapsed = false; UserDefaults.standard.set(false, forKey: "hideMembers") }
         inspector.show(m)
+        updateBar()
     }
 
+    /// The buttons open their list, and a second click brings the members back.
+    func toggle(_ m: InspectorController.Mode) { inspect(!membersItem.isCollapsed && inspector.mode == m ? .members : m); fitInspector(); updateBar() }
+
+    func toggleChannels() { channelsItem.animator().isCollapsed.toggle() }
+
     @objc func toggleMembers(_ s: Any?) {
-        if !membersItem.isCollapsed, inspector.mode != .members { inspector.show(.members); return }
+        if !membersItem.isCollapsed, inspector.mode != .members { inspector.show(.members); fitInspector(); updateBar(); return }
         let hide = !membersItem.isCollapsed
         membersItem.animator().isCollapsed = hide
         UserDefaults.standard.set(hide, forKey: "hideMembers")
         if !hide { inspector.show(.members) }
+        updateBar(membersShown: !hide)
     }
     @objc func showPins(_ s: Any?) { inspect(.pins) }
     @objc func showThreads(_ s: Any?) { inspect(.threads) }
     @objc func showInbox(_ s: Any?) { inspect(.inbox) }
     @objc func startCall(_ s: Any?) { if let c = channel { if Voice.shared.channel?.id == c.id { Voice.shared.leave() } else { Voice.shared.join(c, ring: c.type.isPrivate) } } }
-    @objc func find(_ s: Any?) { searchItem?.beginSearchInteraction() }
-    @objc private func searched(_ f: NSSearchField) { let q = f.stringValue.trimmingCharacters(in: .whitespaces); if q.isEmpty { if case .search = inspector.mode { inspector.show(.members) } } else { inspect(.search(q)) } }
+    @objc func find(_ s: Any?) { window.makeFirstResponder(header.search) }
+    @objc func searched(_ f: NSSearchField) { let q = f.stringValue.trimmingCharacters(in: .whitespaces); if q.isEmpty { if case .search = inspector.mode { inspector.show(.members) } } else { inspect(.search(q)) } }
 
     // MARK: Window
 
@@ -266,7 +300,7 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
             window.title = showsFriends ? "Friends" : s.guilds[guild]?.name ?? "Macord"
             window.subtitle = s.connection == .connected || !s.isReady ? "" : "Reconnecting…"
         }
-        updateToolbar()
+        updateBar()
     }
 
     func windowDidBecomeKey(_ n: Notification) { chat.acknowledge() }
@@ -291,60 +325,30 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
         DispatchQueue.main.async { Memory.trim() }
     }
 
-    // MARK: Toolbar
-
-    private static let ids = ["back", "call", "threads", "pins", "inbox", "members", "search"].map { NSToolbarItem.Identifier($0) }
-    func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(t) }
-    func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] {
-        let i = Navigator.ids
-        return [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, i[1], i[2], i[3], i[4], .space, i[6], .inspectorTrackingSeparator, .flexibleSpace, i[5]]
-    }
-
-    func toolbar(_ t: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
-        if id.rawValue == "search" {
-            let i = NSSearchToolbarItem(itemIdentifier: id)
-            i.searchField.placeholderString = "Search"
-            i.searchField.target = self
-            i.searchField.action = #selector(searched)
-            i.searchField.sendsWholeSearchString = true
-            i.searchField.toolTip = "Search messages. Filters: from:name in:channel has:image mentions:name before:2025-01-31 after:2025-01-01"
-            i.preferredWidthForSearchField = 180
-            i.resignsFirstResponderWithCancel = true
-            searchItem = i
-            return i
-        }
-        let (symbol, tip, action): (String, String, Selector) = switch id.rawValue {
-        case "call": ("phone", "Call", #selector(startCall))
-        case "threads": ("bubble.left.and.bubble.right", "Threads", #selector(showThreads))
-        case "pins": ("pin", "Pinned messages", #selector(showPins))
-        case "inbox": ("tray", "Recent mentions", #selector(showInbox))
-        default: ("sidebar.trailing", "Members", #selector(toggleMembers))
-        }
-        let i = NSToolbarItem(itemIdentifier: id)
-        i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)
-        i.label = tip
-        i.toolTip = tip
-        i.target = self
-        i.action = action
-        i.isBordered = true
-        return i
-    }
-
-    func validateToolbarItem(_ i: NSToolbarItem) -> Bool { i.itemIdentifier.rawValue == "search" ? channel != nil : Store.shared.isReady }
+    // MARK: The bars on top
 
     /// Shows only the buttons that mean something for what's open.
-    private func updateToolbar() {
-        for i in window.toolbar?.items ?? [] {
-            switch i.itemIdentifier.rawValue {
-            case "call":
-                let on = Voice.shared.channel != nil && Voice.shared.channel?.id == channel?.id
-                i.image = NSImage(systemSymbolName: on ? "phone.down.fill" : "phone", accessibilityDescription: "Call")
-                i.isHidden = !(channel?.type.isPrivate ?? false)
-            case "threads": i.isHidden = !(channel.map { $0.guildID != 0 && [.text, .news].contains($0.type) } ?? false)
-            case "pins": i.isHidden = channel == nil || channel!.type.isForum
-            default: break
-            }
-        }
-        window.toolbar?.validateVisibleItems()
+    private func updateBar(membersShown: Bool? = nil) {
+        let s = Store.shared, c = channel, shown = membersShown ?? !membersItem.isCollapsed
+        let calling = Voice.shared.channel != nil && Voice.shared.channel?.id == c?.id
+        header.call.title = calling ? "Hang Up" : "Call"
+        header.call.symbol = calling ? "phone.down.fill" : "phone.fill"
+        header.call.toolTip = calling ? "Leave the call" : "Start or join a call here"
+        header.call.isHidden = !(c?.type.isPrivate ?? false)
+        header.threads.isHidden = !(c.map { $0.guildID != 0 && [.text, .news].contains($0.type) } ?? false)
+        header.pins.isHidden = c == nil || c!.type.isForum
+        header.members.isHidden = c?.type == .dm
+        header.members.title = showsFriends ? "Active Now" : "Members"
+        header.members.toolTip = showsFriends ? "Show or hide what your friends are doing (⌥⌘M)" : "Show or hide the member list (⌥⌘M)"
+        header.search.isHidden = c == nil
+        header.threads.isOn = shown && inspector.mode == .threads
+        header.pins.isOn = shown && inspector.mode == .pins
+        header.members.isOn = shown && inspector.mode == .members
+        strip.inbox.isOn = shown && inspector.mode == .inbox
+        strip.inbox.isHidden = !s.isReady
+        header.accessory = showsFriends ? friends?.bar : nil
+        let symbol = c.map { $0.type.isPrivate ? $0.type == .dm || $0.type == .group ? nil : "person.2" : ChannelIcon.symbol($0) } ?? (showsFriends ? "person.2.fill" : nil)
+        header.show(title: c.map(s.title) ?? (showsFriends ? "Friends" : window.title), topic: c == nil ? "" : window.subtitle, symbol: symbol, person: c?.type.isPrivate ?? false ? c : nil)
+        strip.text = s.isReady && s.connection != .connected ? "Reconnecting…" : guild == 0 ? showsFriends ? "Friends" : "Direct Messages" : s.guilds[guild]?.name ?? ""
     }
 }

@@ -20,7 +20,7 @@ final class ProfileController: NSViewController {
 
     override func loadView() {
         let s = Store.shared
-        view = NSView()
+        view = Backdrop()
         banner.wantsLayer = true
         banner.layer!.backgroundColor = Theme.placeholders[user.placeholder % 6].withAlphaComponent(0.55).cgColor
         bannerPicture.contentsGravity = .resizeAspectFill

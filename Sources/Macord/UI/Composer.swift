@@ -39,7 +39,7 @@ final class ComposerTextView: NSTextView {
 final class Composer: NSView, NSTextViewDelegate {
     weak var delegate: ComposerDelegate?
     private(set) var channel: Channel?
-    private let glass = NSGlassEffectView()
+    private let field = Panel(Theme.raised, border: Theme.line, radius: 8)
     private let body = NSView()
     private let scroll = NSScrollView()
     let text = ComposerTextView(usingTextLayoutManager: false)
@@ -123,9 +123,8 @@ final class Composer: NSView, NSTextViewDelegate {
         tray.spacing = 8
         tray.alignment = .centerY
         for v in [bar, barClose, tray, plus, scroll, buttons] { body.addSubview(v) }
-        glass.contentView = body
-        glass.cornerRadius = 21
-        addSubview(glass)
+        field.contentView = body
+        addSubview(field)
         status.font = Theme.font(-3)
         status.textColor = Theme.secondary
         status.lineBreakMode = .byTruncatingTail
@@ -148,10 +147,10 @@ final class Composer: NSView, NSTextViewDelegate {
     override func layout() {
         super.layout()
         let h = bounds.height - 18
-        glass.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
-        body.frame = glass.bounds
+        field.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
+        body.frame = field.bounds
         status.frame = CGRect(x: 16, y: h + 2, width: bounds.width - 32, height: 14)
-        // The glass content isn't flipped, so measure from the bottom.
+        // The content isn't flipped, so measure from the bottom.
         let input = h - (hasBar ? 28 : 0) - (uploads.isEmpty ? 0 : 84)
         plus.frame = CGRect(x: 7, y: 6, width: 30, height: 30)
         let w = CGFloat(buttons.arrangedSubviews.filter { !$0.isHidden }.count) * 32
@@ -475,7 +474,7 @@ final class Completer: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     struct Suggestion { var title: String; var detail: String = ""; var picture: String?; var glyph: String = ""; var symbol: String?; var insert: String; var markup: String?; var color: NSColor? = nil }
 
     private unowned let composer: Composer
-    private let panel = NSGlassEffectView()
+    private let panel = Panel(Theme.raised, border: Theme.line, radius: 8)
     private let table = NSTableView()
     private let scroll = NSScrollView()
     private var items: [Suggestion] = []
@@ -503,7 +502,6 @@ final class Completer: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         panel.contentView = scroll
-        panel.cornerRadius = 18
         Store.shared.observe(self) { [weak self] change in if case .members = change, let self, self.isOpen, self.lastSearch.hasPrefix("@") { self.update() } }
     }
 

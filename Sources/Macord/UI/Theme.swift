@@ -1,6 +1,6 @@
 import AppKit
 
-/// Macord has no palette of its own: it uses the system's fonts, materials and accent colour.
+/// Flat, solid panels with thin lines between them, in the system's fonts and accent colour.
 enum Theme {
     static var fontSize: CGFloat = {
         let s = UserDefaults.standard.double(forKey: "fontSize")
@@ -9,6 +9,19 @@ enum Theme {
 
     static func font(_ delta: CGFloat = 0, _ weight: NSFont.Weight = .regular) -> NSFont { .systemFont(ofSize: fontSize + delta, weight: weight) }
     static func mono(_ delta: CGFloat = -1) -> NSFont { .monospacedSystemFont(ofSize: fontSize + delta, weight: .regular) }
+
+    private static func pair(_ light: UInt32, _ dark: UInt32) -> NSColor {
+        let l = color(light)!, d = color(dark)!
+        return NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? d : l }
+    }
+    /// Servers, channels and the title strip.
+    static let base = pair(0xECEDF0, 0x121215)
+    /// The conversation and the member list.
+    static let chat = pair(0xFBFBFC, 0x1A1A1E)
+    /// Cards, the message field and anything that floats.
+    static let raised = pair(0xFFFFFF, 0x232328)
+    static let field = pair(0xF1F2F4, 0x121215)
+    static let line = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white.withAlphaComponent(0.08) : .black.withAlphaComponent(0.1) }
 
     static let text = NSColor.labelColor
     static let secondary = NSColor.secondaryLabelColor
@@ -109,14 +122,15 @@ extension NSView {
 /// A closure-based button, for the many small icon buttons.
 final class IconButton: NSButton {
     private var handler: () -> Void
+    private var disc = false
     init(_ symbol: String, _ tip: String, size: CGFloat = 15, bordered: Bool = false, _ handler: @escaping () -> Void) {
         self.handler = handler
         super.init(frame: .zero)
         image = Theme.symbol(symbol, size)
         toolTip = tip
         setAccessibilityLabel(tip)
-        isBordered = bordered
-        if bordered { bezelStyle = .glass }
+        isBordered = false
+        disc = bordered
         imagePosition = .imageOnly
         contentTintColor = Theme.secondary
         target = self
@@ -131,23 +145,27 @@ final class IconButton: NSButton {
         contentTintColor = tint
     }
     @objc private func fire() { handler() }
+
+    /// The round buttons of a call.
+    override var intrinsicContentSize: NSSize { disc ? NSSize(width: 44, height: 44) : super.intrinsicContentSize }
+    override func draw(_ d: NSRect) {
+        if disc {
+            (bezelColor ?? Theme.strongFill).setFill()
+            NSBezierPath(ovalIn: bounds).fill()
+            if isHighlighted { Theme.strongFill.setFill(); NSBezierPath(ovalIn: bounds).fill() }
+        }
+        super.draw(d)
+    }
 }
 
-final class TextButton: NSButton {
-    private var handler: () -> Void
+final class TextButton: FlatButton {
     init(_ title: String, prominent: Bool = false, destructive: Bool = false, _ handler: @escaping () -> Void) {
-        self.handler = handler
-        super.init(frame: .zero)
-        self.title = title
-        bezelStyle = .glass
+        super.init(title, look: .filled, handler)
         controlSize = .large
         if prominent { bezelColor = .controlAccentColor; keyEquivalent = "\r" }
         if destructive { hasDestructiveAction = true; contentTintColor = Theme.danger }
-        target = self
-        action = #selector(fire)
     }
     required init?(coder: NSCoder) { fatalError() }
-    @objc private func fire() { handler() }
 }
 
 /// Menu items that take closures.

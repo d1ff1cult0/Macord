@@ -20,7 +20,7 @@ final class InspectorController: NSViewController, NSTableViewDataSource, NSTabl
     private var threads: [Channel] = []
 
     override func loadView() {
-        view = NSView()
+        view = Panel(Theme.chat)
         heading.font = .systemFont(ofSize: 13, weight: .semibold)
         heading.lineBreakMode = .byTruncatingTail
         close = IconButton("xmark", "Back to members", size: 11) { Navigator.shared?.inspect(.members) }
@@ -38,7 +38,7 @@ final class InspectorController: NSViewController, NSTableViewDataSource, NSTabl
         foot.spacing = 8
         for v in [heading, close!, tableScroll!, foot] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), heading.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14), heading.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -4),
+            heading.topAnchor.constraint(equalTo: view.topAnchor, constant: 14), heading.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14), heading.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -4),
             close.centerYAnchor.constraint(equalTo: heading.centerYAnchor), close.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10), close.widthAnchor.constraint(equalToConstant: 24), close.heightAnchor.constraint(equalToConstant: 24),
             tableScroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8), tableScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), tableScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor), tableScroll.bottomAnchor.constraint(equalTo: foot.topAnchor),
             foot.centerXAnchor.constraint(equalTo: view.centerXAnchor), foot.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6),
@@ -374,12 +374,14 @@ final class ActivityCell: HoverCell {
     override func layout() { super.layout(); avatar.frame = CGRect(x: 20, y: 14, width: 32, height: 32); art.frame = CGRect(x: 20, y: 66, width: 34, height: 34) }
 
     override func draw(_ d: NSRect) {
-        let card = NSBezierPath(roundedRect: CGRect(x: 10, y: 4, width: bounds.width - 20, height: 108), xRadius: 14, yRadius: 14)
-        Theme.hover.setFill()
+        let card = NSBezierPath(roundedRect: CGRect(x: 10.5, y: 4.5, width: bounds.width - 21, height: 107), xRadius: 8, yRadius: 8)
+        Theme.raised.setFill()
         card.fill()
+        Theme.line.setStroke()
+        card.stroke()
         NSGraphicsContext.saveGraphicsState()
         card.addClip()
-        (hovering ? Theme.strongFill : Theme.fill).setFill()
+        (hovering ? Theme.fill : Theme.hover).setFill()
         CGRect(x: 10, y: 4, width: bounds.width - 20, height: 53).fill(using: .sourceOver)
         NSGraphicsContext.restoreGraphicsState()
         let w = bounds.width - 64 - 20

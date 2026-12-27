@@ -71,6 +71,15 @@ enum TestConsole {
             func find(_ l: CALayer) -> [MotionLayer] { (l as? MotionLayer).map { [$0] } ?? (l.sublayers ?? []).flatMap(find) }
             let c = (Picker.current?.contentViewController?.view.layer).map(find) ?? []
             say("clips \(c.count): " + c.map(\.testState).joined(separator: " "))
+        case "click":
+            // From the top left, through the window like a real click.
+            let p = arg.split(separator: ",").compactMap { Double($0) }
+            guard p.count == 2 else { return }
+            let at = CGPoint(x: p[0], y: n.window.frame.height - p[1])
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: n.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.postEvent(e, atStart: false) }
+            }
+        case "write": n.window.childWindows?.first?.firstResponder?.insertText(arg) ?? n.window.firstResponder?.insertText(arg)
         case "wake": NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
         case "gif": (Picker.current?.contentViewController as? Picker)?.search(arg)
         case "members":
