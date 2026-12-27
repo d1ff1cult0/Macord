@@ -29,6 +29,8 @@ final class AvatarView: NSView {
         if c.type == .dm, let u = c.recipients.first.flatMap(Store.shared.user) { show(u, status: Store.shared.status(of: u.id)) } else {
             set(CDN.groupIcon(c), String(Store.shared.title(c).prefix(1)), .systemTeal, round: true)
             status = nil
+            let pair = c.icon == nil ? c.recipients.prefix(2).compactMap(Store.shared.user) : []
+            if pair.count == 2 { letters = ""; show(pair: pair) }
         }
     }
 
@@ -38,7 +40,16 @@ final class AvatarView: NSView {
         status = nil
     }
 
+    /// Two overlapping faces, for groups without a picture.
+    private func show(pair: [User]) {
+        if duo.isEmpty { for _ in 0..<2 { let v = AvatarView(); addSubview(v); duo.append(v) } }
+        for (v, u) in zip(duo, pair) { v.show(u); v.isHidden = false }
+        needsLayout = true
+    }
+    private var duo: [AvatarView] = []
+
     private func set(_ url: String?, _ letters: String, _ tint: NSColor, round: Bool, pixels: Int = CDN.avatarPixels) {
+        duo.forEach { $0.isHidden = true }
         self.letters = url == nil ? letters.uppercased() : ""
         self.tint = tint
         self.round = round
@@ -52,29 +63,25 @@ final class AvatarView: NSView {
         didSet {
             guard status != oldValue || dot == nil else { return }
             guard let status else { dot?.removeFromSuperlayer(); dot = nil; return }
-            if dot == nil { dot = CALayer(); dot!.actions = ["backgroundColor": NSNull(), "position": NSNull(), "bounds": NSNull()]; layer!.addSublayer(dot!); needsLayout = true }
+            if dot == nil { dot = CALayer(); dot!.actions = ["contents": NSNull(), "position": NSNull(), "bounds": NSNull()]; layer!.addSublayer(dot!); needsLayout = true }
             paint(status)
         }
     }
 
-    private func paint(_ s: Status) {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let c = Theme.statusColor(s).cgColor
-            let hollow = s == .offline || s == .invisible
-            dot?.backgroundColor = hollow ? NSColor.windowBackgroundColor.cgColor : c
-            dot?.borderColor = hollow ? c : NSColor.windowBackgroundColor.cgColor
-        }
-    }
+    private func paint(_ s: Status) { dot?.contents = StatusMark.image(s, dark: isDark) }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); if let status { paint(status) } }
 
     override func layout() {
         super.layout()
         picture.frame = bounds
+        if duo.count == 2 {
+            let k = bounds.width * 0.66
+            duo[0].frame = CGRect(x: 0, y: 0, width: k, height: k)
+            duo[1].frame = CGRect(x: bounds.width - k, y: bounds.height - k, width: k, height: k)
+        }
         picture.cornerRadius = round ? bounds.width / 2 : bounds.width * 0.3
-        let d = max(9, bounds.width * 0.32)
-        dot?.frame = CGRect(x: bounds.maxX - d + 1, y: bounds.maxY - d + 1, width: d, height: d)
-        dot?.cornerRadius = d / 2
-        dot?.borderWidth = 2
+        let d = max(10, bounds.width * 0.44)
+        dot?.frame = CGRect(x: bounds.maxX - d + 3, y: bounds.maxY - d + 3, width: d, height: d)
     }
 
     override func draw(_ r: NSRect) {
@@ -146,7 +153,47 @@ class HoverCell: NSView {
 
     func background(selected: Bool, _ r: CGRect, radius: CGFloat = 9) {
         guard selected || hovering else { return }
-        (selected ? NSColor.controlAccentColor.withAlphaComponent(isDark ? 0.35 : 0.2) : Theme.fill).setFill()
+        (selected ? NSColor.secondarySystemFill : Theme.fill).setFill()
         NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
+    }
+}
+
+/// The little status shapes: a disc, a moon, a "no entry" sign and a ring. Drawn once and shared.
+enum StatusMark {
+    private static var cache: [Int: CGImage] = [:]
+
+    static func image(_ s: Status, dark: Bool) -> CGImage? {
+        let key = Int(s.rawValue) * 2 + (dark ? 1 : 0)
+        if let i = cache[key] { return i }
+        let n: CGFloat = 36
+        guard let c = CGContext(data: nil, width: Int(n), height: Int(n), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
+            let back = NSColor.windowBackgroundColor.cgColor
+            let r = CGRect(x: 6, y: 6, width: n - 12, height: n - 12)
+            c.setFillColor(back)
+            c.fillEllipse(in: CGRect(x: 0, y: 0, width: n, height: n))
+            c.setFillColor(Theme.statusColor(s).cgColor)
+            c.fillEllipse(in: r)
+            c.setFillColor(back)
+            switch s {
+            case .idle: c.fillEllipse(in: CGRect(x: 1, y: 13, width: 19, height: 19))
+            case .dnd: c.addPath(CGPath(roundedRect: CGRect(x: 11, y: 15.5, width: 14, height: 5), cornerWidth: 2.5, cornerHeight: 2.5, transform: nil)); c.fillPath()
+            case .offline, .invisible: c.fillEllipse(in: r.insetBy(dx: 6, dy: 6))
+            default: break
+            }
+        }
+        cache[key] = c.makeImage()
+        return cache[key]
+    }
+}
+
+/// A server tag in a small capsule.
+enum TagChip {
+    @discardableResult static func draw(_ s: String, x: CGFloat, midY: CGFloat) -> CGFloat {
+        let f = NSFont.systemFont(ofSize: 10, weight: .semibold), w = ceil(s.size(f).width) + 10
+        Theme.fill.setFill()
+        NSBezierPath(roundedRect: CGRect(x: x, y: midY - 8, width: w, height: 16), xRadius: 5, yRadius: 5).fill()
+        s.draw(in: CGRect(x: x, y: midY - 6.5, width: w, height: 13), f, Theme.secondary, align: .center)
+        return w
     }
 }

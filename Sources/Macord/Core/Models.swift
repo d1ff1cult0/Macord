@@ -91,6 +91,8 @@ final class User {
     var discriminator: UInt16
     var flags: UInt32
     var isBot: Bool
+    /// The four-letter server tag shown after a name.
+    var badge: String?
     var isWebhook = false
 
     init(_ j: JSON) {
@@ -101,7 +103,10 @@ final class User {
         discriminator = UInt16(truncatingIfNeeded: j["discriminator"].uint ?? 0)
         flags = UInt32(truncatingIfNeeded: j["public_flags"].uint ?? 0)
         isBot = j["bot"].bool
+        badge = User.badge(j)
     }
+
+    private static func badge(_ j: JSON) -> String? { let g = j["primary_guild"]; return g["identity_enabled"].bool ? g["tag"].string : nil }
 
     func update(_ j: JSON) {
         if let s = j["username"].string { username = s }
@@ -109,6 +114,7 @@ final class User {
         if j["avatar"].isPresent { avatar = ImageHash(j["avatar"].string) }
         if let d = j["discriminator"].uint { discriminator = UInt16(truncatingIfNeeded: d) }
         if j["bot"].bool { isBot = true }
+        if j["primary_guild"].isPresent { badge = User.badge(j) }
     }
 
     var name: String { globalName ?? username }
@@ -252,6 +258,8 @@ final class Channel {
     var type: ChannelType
     var nsfw = false
     var spam = false
+    /// From someone you haven't accepted yet.
+    var isRequest = false
     var position: Int32 = 0
     var guildID: Snowflake
     var parentID: Snowflake = 0
@@ -288,6 +296,7 @@ final class Channel {
         if j["last_message_id"].exists { lastMessageID = Swift.max(lastMessageID, j["last_message_id"].id) }
         if j["owner_id"].exists { ownerID = j["owner_id"].id }
         if j["nsfw"].isPresent { nsfw = j["nsfw"].bool }
+        if j["is_message_request"].isPresent { isRequest = j["is_message_request"].bool }
         if j["is_spam"].isPresent { spam = j["is_spam"].bool }
         if j["permission_overwrites"].isArray { overwrites = j["permission_overwrites"].map(Overwrite.init) }
         if j["icon"].isPresent { icon = ImageHash(j["icon"].string) }
@@ -398,6 +407,7 @@ struct Activity {
     var state: String?
     var emoji: Emoji?
     var start: Date?
+    var art: String?
 
     init(_ j: JSON) {
         type = UInt8(truncatingIfNeeded: j["type"].uint ?? 0)
@@ -405,6 +415,9 @@ struct Activity {
         details = j["details"].string
         state = j["state"].string
         if j["emoji"].exists { emoji = Emoji(j["emoji"]) }
+        if let a = j["assets"]["large_image"].string {
+            if a.hasPrefix("spotify:") { art = "https://i.scdn.co/image/" + a.dropFirst(8) } else if a.hasPrefix("mp:") { art = "\(Endpoint.media)/" + a.dropFirst(3) } else if a.allSatisfy(\.isNumber), j["application_id"].id != 0 { art = "\(Endpoint.cdn)/app-assets/\(j["application_id"].id)/\(a).png?size=96" }
+        }
         if let s = j["timestamps"]["start"].uint { start = Date(timeIntervalSince1970: Double(s) / 1000) }
     }
 

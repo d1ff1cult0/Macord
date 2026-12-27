@@ -11,16 +11,20 @@ final class SidebarController: NSViewController {
         view = NSView()
         addChild(rail)
         addChild(channels)
-        for v in [rail.view, channels.view, voice, user] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
+        for v in [rail.view, channels.view] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         let bottom = NSStackView(views: [voice, user])
         bottom.orientation = .vertical
         bottom.spacing = 0
-        bottom.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(bottom)
+        // One floating card across both columns.
+        let card = NSGlassEffectView()
+        card.cornerRadius = 18
+        card.contentView = bottom
+        card.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(card)
         NSLayoutConstraint.activate([
-            rail.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), rail.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), rail.view.widthAnchor.constraint(equalToConstant: 66), rail.view.bottomAnchor.constraint(equalTo: bottom.topAnchor),
-            channels.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), channels.view.leadingAnchor.constraint(equalTo: rail.view.trailingAnchor), channels.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), channels.view.bottomAnchor.constraint(equalTo: bottom.topAnchor),
-            bottom.leadingAnchor.constraint(equalTo: view.leadingAnchor), bottom.trailingAnchor.constraint(equalTo: view.trailingAnchor), bottom.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            rail.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), rail.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), rail.view.widthAnchor.constraint(equalToConstant: 66), rail.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            channels.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), channels.view.leadingAnchor.constraint(equalTo: rail.view.trailingAnchor), channels.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), channels.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            card.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8), card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), card.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8),
             voice.widthAnchor.constraint(equalTo: bottom.widthAnchor), user.widthAnchor.constraint(equalTo: bottom.widthAnchor),
         ])
     }
@@ -43,7 +47,7 @@ final class RailController: NSViewController, NSTableViewDataSource, NSTableView
         table.clicked = { [weak self] in self?.click($0) }
         table.menuFor = { [weak self] in self?.menu($0) }
         table.registerForDraggedTypes([RailController.drag])
-        let s = table.scrolling(insets: NSEdgeInsets(top: 4, left: 0, bottom: 8, right: 0))
+        let s = table.scrolling(insets: NSEdgeInsets(top: 4, left: 0, bottom: 78, right: 0))
         s.hasVerticalScroller = false
         view = s
         Store.shared.observe(self) { [weak self] c in
@@ -303,10 +307,10 @@ private final class RailMarks: NSView {
 
 final class ChannelListController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     enum Row {
-        case friends, search, heading(String), dm(Channel), category(Channel, open: Bool), channel(Channel), thread(Channel), person(User, VoiceState, Channel), loading
+        case friends, requests(Int), heading(String), dm(Channel), category(Channel, open: Bool), channel(Channel), thread(Channel), person(User, VoiceState, Channel), loading
         var key: String {
             switch self {
-            case .friends: "f"; case .search: "s"; case .heading(let h): "h" + h; case .dm(let c), .channel(let c), .thread(let c): "c\(c.id)"
+            case .friends: "f"; case .requests: "r"; case .heading(let h): "h" + h; case .dm(let c), .channel(let c), .thread(let c): "c\(c.id)"
             case .category(let c, _): "k\(c.id)"; case .person(let u, _, let c): "p\(u.id)-\(c.id)"; case .loading: "l"
             }
         }
@@ -315,6 +319,7 @@ final class ChannelListController: NSViewController, NSTableViewDataSource, NSTa
     private let table = ListTable()
     private let heading = NSTextField(labelWithString: "")
     private var menuButton: IconButton!
+    private var find: TextButton!
     private var rows: [Row] = []
     private var index: [Snowflake: Int] = [:]
     private var pending = false
@@ -330,12 +335,15 @@ final class ChannelListController: NSViewController, NSTableViewDataSource, NSTa
         heading.lineBreakMode = .byTruncatingTail
         heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         menuButton = IconButton("chevron.down", "Server menu", size: 12) { [weak self] in self?.headerMenu() }
-        let scroll = table.scrolling(insets: NSEdgeInsets(top: 2, left: 0, bottom: 10, right: 0))
-        for v in [heading, menuButton!, scroll] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
+        let scroll = table.scrolling(insets: NSEdgeInsets(top: 2, left: 0, bottom: 82, right: 0))
+        find = TextButton("Find or start a conversation") { QuickSwitcher.show() }
+        find.controlSize = .regular
+        for v in [heading, menuButton!, find!, scroll] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         NSLayoutConstraint.activate([
             heading.topAnchor.constraint(equalTo: view.topAnchor, constant: 8), heading.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
             menuButton.leadingAnchor.constraint(greaterThanOrEqualTo: heading.trailingAnchor, constant: 4), menuButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), menuButton.centerYAnchor.constraint(equalTo: heading.centerYAnchor), menuButton.widthAnchor.constraint(equalToConstant: 26), menuButton.heightAnchor.constraint(equalToConstant: 26),
-            scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8), scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            find.centerYAnchor.constraint(equalTo: heading.centerYAnchor), find.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4), find.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
+            scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 10), scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         Store.shared.observe(self) { [weak self] c in self?.changed(c) }
     }
@@ -370,6 +378,8 @@ final class ChannelListController: NSViewController, NSTableViewDataSource, NSTa
         var out: [Row] = []
         if let g = s.guilds[guild] {
             heading.stringValue = g.name
+            find.isHidden = true
+            heading.isHidden = false
             menuButton.isHidden = false
             menuButton.set("chevron.down", "Server menu", size: 12)
             let threads = Dictionary(grouping: g.threads.filter { $0.thread?.joined ?? false && !($0.thread?.archived ?? false) }, by: \.parentID)
@@ -387,11 +397,12 @@ final class ChannelListController: NSViewController, NSTableViewDataSource, NSTa
             }
             if let c = s.channels[s.openChannel], c.type.isThread, c.guildID == g.id, !(c.thread?.joined ?? false), let i = out.firstIndex(where: { $0.key == "c\(c.parentID)" }) { out.insert(.thread(c), at: i + 1) }
         } else {
-            heading.stringValue = "Messages"
-            menuButton.isHidden = false
-            menuButton.set("square.and.pencil", "New message", size: 14)
-            out = s.isReady ? [.friends, .heading("Direct messages")] : [.loading]
-            out += s.privateChannels.filter { !$0.spam || s.openChannel == $0.id }.map(Row.dm)
+            menuButton.isHidden = true
+            heading.stringValue = " "
+            find.isHidden = false
+            let waiting = s.privateChannels.filter { $0.isRequest || $0.spam }.count
+            out = s.isReady ? [.friends] + (waiting > 0 ? [.requests(waiting)] : []) + [.heading("Direct Messages")] : [.loading]
+            out += s.privateChannels.filter { !($0.spam || $0.isRequest) || s.openChannel == $0.id }.map(Row.dm)
         }
         let same = out.map(\.key) == rows.map(\.key)
         rows = out
@@ -404,6 +415,8 @@ final class ChannelListController: NSViewController, NSTableViewDataSource, NSTa
         guard let n = Navigator.shared, i < rows.count else { return }
         switch rows[i] {
         case .friends: n.openFriends()
+        case .requests: n.openFriends(requests: true)
+        case .heading: QuickSwitcher.show(people: true)
         case .dm(let c), .thread(let c): n.open(c)
         case .channel(let c):
             if c.type.isVoice, Voice.shared.channel?.id != c.id { Voice.shared.join(c) }
@@ -424,12 +437,12 @@ final class ChannelListController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     private func headerMenu() {
-        if let g = Store.shared.guilds[guild] { Menus.guild(g).popUp(positioning: nil, at: CGPoint(x: 0, y: 28), in: menuButton) } else { QuickSwitcher.show(people: true) }
+        if let g = Store.shared.guilds[guild] { Menus.guild(g).popUp(positioning: nil, at: CGPoint(x: 0, y: 28), in: menuButton) }
     }
 
     func numberOfRows(in t: NSTableView) -> Int { rows.count }
     func tableView(_ t: NSTableView, heightOfRow r: Int) -> CGFloat {
-        switch rows[r] { case .dm: 46; case .category, .heading: 30; case .person: 28; case .friends: 38; case .thread: 28; default: 32 }
+        switch rows[r] { case .dm: 46; case .category, .heading: 30; case .person: 28; case .friends, .requests: 40; case .thread: 28; default: 32 }
     }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
         let id = if case .dm = rows[row] { "dm" } else if case .person = rows[row] { "dm" } else { "ch" }
@@ -486,8 +499,14 @@ final class ChannelCell: HoverCell {
         }
         switch row {
         case .loading: line("Connecting…", x: 12, font: Theme.font(), color: Theme.secondary, right: bounds.width)
-        case .search: break
-        case .heading(let h): line(h, x: 12, font: Theme.font(-2.5, .semibold), color: Theme.secondary, right: bounds.width - 10, y: 11)
+        case .requests(let n):
+            background(selected: false, pad)
+            Theme.draw(symbol: "envelope.fill", in: CGRect(x: 10, y: 0, width: 32, height: bounds.height), size: 14, color: Theme.secondary)
+            line("Message Requests", x: 52, font: Theme.font(0, .medium), color: hovering ? Theme.text : Theme.secondary, right: bounds.width - 40)
+            Badges.draw(n, right: bounds.width - 14, midY: bounds.midY)
+        case .heading(let h):
+            line(h, x: 12, font: Theme.font(-1.5, .medium), color: hovering ? Theme.text : Theme.secondary, right: bounds.width - 30, y: 9)
+            Theme.draw(symbol: "plus", in: CGRect(x: bounds.width - 32, y: 8, width: 20, height: 18), size: 11, color: hovering ? Theme.text : Theme.secondary)
         case .friends:
             background(selected: Navigator.shared?.showsFriends ?? false, pad)
             Theme.draw(symbol: "person.2.fill", in: CGRect(x: 10, y: 0, width: 32, height: bounds.height), size: 14, color: Theme.secondary)
@@ -505,6 +524,11 @@ final class ChannelCell: HoverCell {
                 line(s.title(c), x: 52, font: Theme.font(-0.5, bold ? .semibold : .medium), color: color, right: right, y: 6)
                 line(sub, x: 52, font: Theme.font(-3), color: Theme.tertiary, right: right, y: 24)
             } else { line(s.title(c), x: 52, font: Theme.font(-0.5, bold ? .semibold : .medium), color: color, right: right) }
+            if c.type == .dm, let u = c.recipients.first.flatMap(s.user), let tag = u.badge {
+                let f = Theme.font(-0.5, bold ? .semibold : .medium)
+                let x = 52 + ceil(s.title(c).size(f).width) + 6
+                if x + 44 < right { TagChip.draw(tag, x: x, midY: sub?.isEmpty ?? true ? bounds.midY : 15) }
+            }
             if n > 0 { Badges.draw(n, right: bounds.width - 14, midY: bounds.midY) }
         case .category(let c, let open):
             Theme.draw(symbol: open ? "chevron.down" : "chevron.right", in: CGRect(x: 6, y: 10, width: 12, height: 14), size: 7, weight: .bold, color: Theme.secondary)
@@ -570,7 +594,7 @@ final class UserPanel: NSView {
         let row = NSStackView(views: [avatar, text, mic, ears, gear])
         row.spacing = 2
         row.setCustomSpacing(9, after: avatar)
-        pin(row, NSEdgeInsets(top: 8, left: 14, bottom: 12, right: 8))
+        pin(row, NSEdgeInsets(top: 9, left: 10, bottom: 9, right: 8))
         text.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(tapped)))
         Store.shared.observe(self) { [weak self] c in switch c { case .ready, .me, .connection: self?.refresh(); default: break } }
         Voice.shared.observe(self) { [weak self] in self?.refresh() }
@@ -660,7 +684,7 @@ final class VoicePanel: NSView {
         end.contentTintColor = Theme.danger
         end.widthAnchor.constraint(equalToConstant: 30).isActive = true
         let row = NSStackView(views: [text, end])
-        pin(row, NSEdgeInsets(top: 10, left: 16, bottom: 2, right: 10))
+        pin(row, NSEdgeInsets(top: 10, left: 14, bottom: 2, right: 8))
         text.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(open)))
         Voice.shared.observe(self) { [weak self] in self?.refresh() }
         refresh()

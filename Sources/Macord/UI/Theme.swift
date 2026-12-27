@@ -54,7 +54,7 @@ enum Theme {
     static func stamp(_ d: Date) -> String { otherDay.string(from: d) }
     static func day(_ d: Date) -> String { dayOnly.string(from: d) }
     static func fullDate(_ d: Date) -> String { full.string(from: d) }
-    static func ago(_ d: Date) -> String { relative.localizedString(for: d, relativeTo: Date()) }
+    static func ago(_ d: Date) -> String { abs(d.timeIntervalSinceNow) < 60 ? "just now" : relative.localizedString(for: d, relativeTo: Date()) }
     static func duration(_ s: Double) -> String {
         let t = Int(s.rounded())
         return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)

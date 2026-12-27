@@ -1,10 +1,13 @@
 import AppKit
 
-final class FriendsController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
-    private let tabs = NSSegmentedControl(labels: ["Online", "All", "Pending", "Blocked"], trackingMode: .selectOne, target: nil, action: nil)
+final class FriendsController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    private let tabs = NSSegmentedControl(labels: ["Online", "All", "Pending", "Blocked", "Requests"], trackingMode: .selectOne, target: nil, action: nil)
+    private let search = NSSearchField()
     private let table = ListTable()
+    private let count = NSTextField(labelWithString: "")
     private let empty = NSTextField(labelWithString: "")
     private var rows: [Snowflake] = []
+    private var tab: Int { tabs.selectedSegment }
 
     override func loadView() {
         view = NSView()
@@ -13,22 +16,37 @@ final class FriendsController: NSViewController, NSTableViewDataSource, NSTableV
         tabs.action = #selector(reload)
         tabs.controlSize = .large
         let add = TextButton("Add Friend") { [weak self] in self?.add() }
-        let top = NSStackView(views: [tabs, NSView(), add])
+        add.bezelColor = .controlAccentColor
+        let top = NSStackView(views: [tabs, add, NSView()])
+        top.spacing = 12
+        search.placeholderString = "Search"
+        search.controlSize = .large
+        search.delegate = self
+        count.font = Theme.font(-1, .medium)
+        count.textColor = Theme.secondary
         table.dataSource = self
         table.delegate = self
-        table.clicked = { [weak self] i in guard let id = self?.rows[safe: i], Store.shared.relationships[id] == .friend else { return }; Actions.openDM(id) { Navigator.shared?.open($0) } }
+        table.clicked = { [weak self] i in
+            guard let self, let id = self.rows[safe: i] else { return }
+            if self.tab == 4 { if let c = Store.shared.channels[id] { Navigator.shared?.open(c) } } else if Store.shared.relationships[id] == .friend { Actions.openDM(id) { Navigator.shared?.open($0) } }
+        }
         table.menuFor = { [weak self] i in self?.rows[safe: i].flatMap(Store.shared.user).map { Menus.user($0, guild: 0, voice: nil) } }
         let scroll = table.scrolling()
         empty.textColor = Theme.secondary
-        for v in [top, scroll, empty] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
+        for v in [top, search, count, scroll, empty] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         NSLayoutConstraint.activate([
-            top.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 14), top.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20), top.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 12), scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            top.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12), top.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20), top.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            search.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 12), search.leadingAnchor.constraint(equalTo: top.leadingAnchor), search.trailingAnchor.constraint(equalTo: top.trailingAnchor),
+            count.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 14), count.leadingAnchor.constraint(equalTo: top.leadingAnchor),
+            scroll.topAnchor.constraint(equalTo: count.bottomAnchor, constant: 8), scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             empty.centerXAnchor.constraint(equalTo: view.centerXAnchor), empty.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         ])
-        Store.shared.observe(self) { [weak self] c in switch c { case .ready, .relationships: self?.reload(); case .presence: if self?.tabs.selectedSegment == 0 { self?.reload() }; default: break } }
+        Store.shared.observe(self) { [weak self] c in switch c { case .ready, .relationships, .privateChannels: self?.reload(); case .presence(let u): if self?.tab == 0, Store.shared.relationships[u] == .friend { self?.reload() }; default: break } }
         reload()
     }
+
+    func showRequests() { tabs.selectedSegment = 4; reload() }
+    func controlTextDidChange(_ n: Notification) { reload() }
 
     private func add() {
         Alert.ask("Add a friend", "Enter their username.", placeholder: "username", button: "Send Request") { n in
@@ -40,29 +58,33 @@ final class FriendsController: NSViewController, NSTableViewDataSource, NSTableV
     @objc func reload() {
         guard isViewLoaded else { return }
         let s = Store.shared
-        let t = tabs.selectedSegment
-        rows = s.relationships.filter { id, r in
-            switch t {
-            case 0: r == .friend && s.status(of: id) != .offline
-            case 1: r == .friend
-            case 2: r == .incoming || r == .outgoing
-            default: r == .blocked
+        let t = tab, q = search.stringValue.lowercased()
+        func name(_ id: Snowflake) -> String { s.user(id).map { s.name($0, in: 0) } ?? "" }
+        if t == 4 { rows = s.privateChannels.filter { $0.isRequest || $0.spam }.map(\.id) } else {
+            rows = s.relationships.filter { id, r in
+                switch t {
+                case 0: r == .friend && s.status(of: id) != .offline
+                case 1: r == .friend
+                case 2: r == .incoming || r == .outgoing
+                default: r == .blocked
+                }
+            }.keys.filter { q.isEmpty || name($0).lowercased().contains(q) || s.user($0)?.username.contains(q) ?? false }.sorted { a, b in
+                if t == 2, s.relationships[a] != s.relationships[b] { return s.relationships[a] == .incoming }
+                return name(a).localizedCaseInsensitiveCompare(name(b)) == .orderedAscending
             }
-        }.keys.sorted { a, b in
-            if t == 2, s.relationships[a] != s.relationships[b] { return s.relationships[a] == .incoming }
-            return (s.user(a).map { s.name($0, in: 0) } ?? "").localizedCaseInsensitiveCompare(s.user(b).map { s.name($0, in: 0) } ?? "") == .orderedAscending
         }
         let pending = s.relationships.values.filter { $0 == .incoming }.count
         tabs.setLabel(pending > 0 ? "Pending (\(pending))" : "Pending", forSegment: 2)
-        empty.stringValue = rows.isEmpty ? ["Nobody is online right now", "No friends here yet", "No pending requests", "You haven't blocked anyone"][t] : ""
+        count.stringValue = "\(["Online", "All friends", "Pending", "Blocked", "Message requests"][t]) – \(rows.count)"
+        empty.stringValue = rows.isEmpty ? (q.isEmpty ? ["Nobody is online right now", "No friends here yet", "No pending requests", "You haven't blocked anyone", "No message requests"][t] : "Nobody by that name") : ""
         table.reloadData()
     }
 
     func numberOfRows(in t: NSTableView) -> Int { rows.count }
-    func tableView(_ t: NSTableView, heightOfRow r: Int) -> CGFloat { 54 }
+    func tableView(_ t: NSTableView, heightOfRow r: Int) -> CGFloat { 58 }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
         let v = t.makeView(withIdentifier: .init("friend"), owner: nil) as? FriendCell ?? FriendCell("friend")
-        v.show(rows[row])
+        if tab == 4 { v.show(request: rows[row]) } else { v.show(rows[row]) }
         return v
     }
 }
@@ -70,9 +92,31 @@ final class FriendsController: NSViewController, NSTableViewDataSource, NSTableV
 private final class FriendCell: HoverCell {
     private let avatar = AvatarView()
     private let buttons = NSStackView()
-    private var name = "", detail = ""
+    private var name = "", detail = "", badge: String?, playing = false
     override init(_ id: String) { super.init(id); addSubview(avatar); addSubview(buttons); buttons.spacing = 6 }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func add(_ i: String, _ t: String, _ f: @escaping () -> Void) {
+        let b = IconButton(i, t, size: 15, f)
+        b.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        buttons.addArrangedSubview(b)
+    }
+
+    func show(request id: Snowflake) {
+        let s = Store.shared
+        guard let c = s.channels[id] else { return }
+        avatar.show(c)
+        name = s.title(c)
+        detail = "Wants to message you"
+        badge = nil
+        playing = false
+        buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        add("checkmark", "Accept") { API.shared.put("/channels/\(id)/recipients/@me", ["consent_status": 2]) { if $0.ok { c.isRequest = false; c.spam = false; s.emit(.privateChannels); Navigator.shared?.open(c) } else { Alert.show("Couldn't accept", $0.problem) } } }
+        add("xmark", "Ignore") { API.shared.delete("/channels/\(id)/recipients/@me") { if !$0.ok { Alert.show("That didn't work", $0.problem) } } }
+        needsLayout = true
+        needsDisplay = true
+    }
 
     func show(_ id: Snowflake) {
         let s = Store.shared
@@ -80,33 +124,39 @@ private final class FriendCell: HoverCell {
         let r = s.relationships[id] ?? .none
         avatar.show(u, status: r == .friend ? s.status(of: id) : nil)
         name = s.name(u, in: 0)
-        detail = r == .incoming ? "Wants to be friends · \(u.tag)" : r == .outgoing ? "Request sent · \(u.tag)" : r == .blocked ? "Blocked · \(u.tag)" : s.presences[id]?.summary ?? s.status(of: id).label
+        badge = u.badge
+        let p = s.presences[id]
+        detail = r == .incoming ? "Wants to be friends · \(u.tag)" : r == .outgoing ? "Request sent · \(u.tag)" : r == .blocked ? "Blocked · \(u.tag)" : p?.summary ?? s.status(of: id).label
+        playing = r == .friend && p?.custom?.state == nil && p?.activities.contains { $0.type != 4 } ?? false
         buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        func add(_ i: String, _ t: String, _ f: @escaping () -> Void) { let b = IconButton(i, t, size: 14, f); b.widthAnchor.constraint(equalToConstant: 30).isActive = true; b.heightAnchor.constraint(equalToConstant: 30).isActive = true; buttons.addArrangedSubview(b) }
         switch r {
-        case .friend:
-            add("bubble.left", "Message") { Actions.openDM(id) { Navigator.shared?.open($0) } }
-            add("phone", "Call") { Actions.openDM(id) { Navigator.shared?.open($0); Voice.shared.join($0, ring: true) } }
+        case .friend: add("bubble.left.fill", "Message") { Actions.openDM(id) { Navigator.shared?.open($0) } }
         case .incoming: add("checkmark", "Accept") { Actions.befriend(id) }; add("xmark", "Ignore") { Actions.unfriend(id) }
         case .outgoing: add("xmark", "Cancel request") { Actions.unfriend(id) }
         case .blocked: add("hand.raised.slash", "Unblock") { Actions.unfriend(id) }
         default: break
         }
+        add("ellipsis", "More") { [weak self] in if let v = self?.buttons.arrangedSubviews.last { Menus.user(u, guild: 0, voice: nil).popUp(positioning: nil, at: CGPoint(x: 0, y: 36), in: v) } }
         setAccessibilityLabel("\(name), \(detail)")
         needsLayout = true
         needsDisplay = true
     }
     override func layout() {
         super.layout()
-        avatar.frame = CGRect(x: 14, y: 9, width: 36, height: 36)
-        let w = CGFloat(buttons.arrangedSubviews.count) * 36
-        buttons.frame = CGRect(x: bounds.width - w - 10, y: 12, width: w, height: 30)
+        avatar.frame = CGRect(x: 12, y: 12, width: 34, height: 34)
+        let w = CGFloat(buttons.arrangedSubviews.count) * 42 - 6
+        buttons.frame = CGRect(x: bounds.width - w - 12, y: 11, width: w, height: 36)
     }
     override func draw(_ d: NSRect) {
-        background(selected: false, bounds.insetBy(dx: 6, dy: 1), radius: 12)
-        let right = bounds.width - 150
-        name.draw(in: CGRect(x: 62, y: 10, width: right, height: 19), Theme.font(0, .semibold), Theme.text)
-        detail.draw(in: CGRect(x: 62, y: 28, width: right, height: 16), Theme.font(-2), Theme.secondary)
+        NSColor.separatorColor.setFill()
+        CGRect(x: 12, y: 0, width: bounds.width - 24, height: 1).fill()
+        background(selected: false, bounds.insetBy(dx: 4, dy: 2), radius: 10)
+        let right = bounds.width - 160, f = Theme.font(0, .semibold)
+        name.draw(in: CGRect(x: 58, y: 11, width: right, height: 19), f, Theme.text)
+        if let badge { TagChip.draw(badge, x: 58 + ceil(name.size(f).width) + 7, midY: 20) }
+        var x: CGFloat = 58
+        if playing { Theme.draw(symbol: "gamecontroller.fill", in: CGRect(x: x, y: 31, width: 16, height: 15), size: 10, color: .systemGreen); x += 20 }
+        detail.draw(in: CGRect(x: x, y: 30, width: right, height: 17), Theme.font(-1.5), Theme.secondary)
     }
 }
 

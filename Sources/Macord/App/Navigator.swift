@@ -139,11 +139,13 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
             swap(chat)
             chat.open(c, at: message)
         }
+        if changedGuild, case .search = inspector.mode { searchItem?.searchField.stringValue = ""; inspector.show(.members) }
         if changedGuild { sidebar.channels.reload(scrollToTop: true) }
         sidebar.channels.selectionChanged()
         sidebar.rail.selectionChanged()
         subscribe()
         titles()
+        fitInspector()
         inspector.channelChanged()
     }
 
@@ -164,7 +166,7 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
 
     func openHome() { if let c = lastChannel[0].flatMap({ Store.shared.channels[$0] }) { open(c) } else { openFriends() } }
 
-    func openFriends() {
+    func openFriends(requests: Bool = false) {
         guild = 0
         channel = nil
         showsFriends = true
@@ -172,10 +174,18 @@ final class Navigator: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSearchFi
         chat.open(nil)
         if friends == nil { friends = FriendsController() }
         swap(friends!)
+        if requests { friends!.showRequests() }
         sidebar.channels.reload(scrollToTop: true)
         sidebar.rail.selectionChanged()
         titles()
+        fitInspector()
         inspector.channelChanged()
+    }
+
+    /// The right-hand side has nothing to say about a one-to-one conversation.
+    private func fitInspector() {
+        let hide = UserDefaults.standard.bool(forKey: "hideMembers") || (channel?.type == .dm && inspector.mode == .members)
+        if membersItem.isCollapsed != hide { membersItem.isCollapsed = hide }
     }
 
     func jump(guild g: Snowflake, channel id: Snowflake, message: Snowflake) {

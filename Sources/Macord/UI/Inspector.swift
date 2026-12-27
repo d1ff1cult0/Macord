@@ -3,7 +3,7 @@ import AppKit
 /// The right-hand side: members, search results, pins, threads or the inbox.
 final class InspectorController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, MessageListDelegate {
     enum Mode: Equatable { case members, pins, inbox, threads, search(String) }
-    enum Row { case group(String, Int), person(Snowflake), loading, thread(Channel), more, text(String) }
+    enum Row { case group(String, Int), person(Snowflake), activity(Snowflake), loading, thread(Channel), more, text(String) }
 
     private(set) var mode = Mode.members
     private let heading = NSTextField(labelWithString: "")
@@ -29,6 +29,7 @@ final class InspectorController: NSViewController, NSTableViewDataSource, NSTabl
         table.clicked = { [weak self] in self?.click($0) }
         table.menuFor = { [weak self] i in
             guard let self, let r = self.rows[safe: i] else { return nil }
+            if case .activity(let id) = r, let u = Store.shared.user(id) { return Menus.user(u, guild: 0, voice: nil) }
             if case .person(let id) = r, let u = Store.shared.user(id) { return Menus.user(u, guild: Navigator.shared?.guild ?? 0, voice: nil) }
             if case .thread(let c) = r { return Menus.channel(c) }
             return nil
@@ -49,6 +50,8 @@ final class InspectorController: NSViewController, NSTableViewDataSource, NSTabl
             switch c {
             case .members(let g), .guild(let g): if g == Navigator.shared?.guild { self.reload() }
             case .privateChannels: self.reload()
+            case .presence(let u) where Navigator.shared?.showsFriends ?? false: if Store.shared.relationships[u] == .friend { self.reload() }
+            case .relationships: if Navigator.shared?.showsFriends ?? false { self.reload() }
             case .presence(let u): if let i = self.rows.firstIndex(where: { if case .person(u) = $0 { true } else { false } }) { (self.table.view(atColumn: 0, row: i, makeIfNecessary: false) as? PersonCell)?.show(u, Navigator.shared?.channel) }
             default: break
             }
@@ -97,7 +100,7 @@ final class InspectorController: NSViewController, NSTableViewDataSource, NSTabl
     func releaseMemory() { results?.releaseMemory() }
 
     private func load() {
-        guard let c = Navigator.shared?.channel ?? nil else { if mode == .inbox { inbox() } else { heading.stringValue = ""; return }; return }
+        guard let c = Navigator.shared?.channel ?? nil else { if mode == .inbox { inbox() } else { rebuild() }; return }
         let t = token
         switch mode {
         case .members: rebuild()
@@ -222,7 +225,14 @@ final class InspectorController: NSViewController, NSTableViewDataSource, NSTabl
 
     private func rebuild() {
         let s = Store.shared
-        guard let c = Navigator.shared?.channel else { rows = []; heading.stringValue = ""; table.reloadData(); return }
+        guard let c = Navigator.shared?.channel else {
+            // Beside the friends list: who's doing something.
+            heading.stringValue = Navigator.shared?.showsFriends ?? false ? "Active Now" : ""
+            rows = s.relationships.filter { id, r in r == .friend && s.presences[id]?.activities.contains { $0.type != 4 } ?? false }.keys.sorted { (s.user($0)?.name ?? "") < (s.user($1)?.name ?? "") }.map(Row.activity)
+            if rows.isEmpty, s.isReady { rows = [.text("It's quiet for now. When a friend starts playing or listening to something, it shows here.")] }
+            table.reloadData()
+            return
+        }
         var out: [Row] = []
         if c.guildID == 0 {
             heading.stringValue = c.type == .dm ? "" : "\(c.recipients.count + 1) members"
@@ -259,7 +269,7 @@ final class InspectorController: NSViewController, NSTableViewDataSource, NSTabl
     private func click(_ i: Int) {
         guard let r = rows[safe: i], let n = Navigator.shared else { return }
         switch r {
-        case .person(let id): if let u = Store.shared.user(id) { n.profile(u, from: table, rect: table.rect(ofRow: i), edge: .minX) }
+        case .person(let id), .activity(let id): if let u = Store.shared.user(id) { n.profile(u, from: table, rect: table.rect(ofRow: i), edge: .minX) }
         case .thread(let c): n.open(c)
         case .more: if let c = n.channel { loadThreads(c, more: true) }
         default: break
@@ -267,12 +277,16 @@ final class InspectorController: NSViewController, NSTableViewDataSource, NSTabl
     }
 
     func numberOfRows(in t: NSTableView) -> Int { rows.count }
-    func tableView(_ t: NSTableView, heightOfRow r: Int) -> CGFloat { switch rows[r] { case .group: 30; case .thread: 50; default: 44 } }
+    func tableView(_ t: NSTableView, heightOfRow r: Int) -> CGFloat { switch rows[r] { case .group: 30; case .thread: 50; case .activity: 118; case .text: 70; default: 44 } }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
         switch rows[row] {
         case .person(let id):
             let v = t.makeView(withIdentifier: .init("person"), owner: nil) as? PersonCell ?? PersonCell("person")
             v.show(id, Navigator.shared?.channel)
+            return v
+        case .activity(let id):
+            let v = t.makeView(withIdentifier: .init("activity"), owner: nil) as? ActivityCell ?? ActivityCell("activity")
+            v.show(id)
             return v
         default:
             let v = t.makeView(withIdentifier: .init("text"), owner: nil) as? TextCell ?? TextCell("text")
@@ -330,6 +344,54 @@ final class PersonCell: HoverCell {
     }
 }
 
+/// A friend and what they're playing, listening to or watching.
+final class ActivityCell: HoverCell {
+    private let avatar = AvatarView()
+    private let art = ImageLayer()
+    private var name = "", what = "", title = "", detail = "", symbol = ""
+
+    override init(_ id: String) { super.init(id); addSubview(avatar); layer!.addSublayer(art); art.cornerRadius = 7; art.contentsGravity = .resizeAspectFill }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ id: Snowflake) {
+        let s = Store.shared
+        guard let u = s.user(id), let a = s.presences[id]?.activities.first(where: { $0.type != 4 }) else { return }
+        avatar.show(u, status: s.status(of: id))
+        name = s.name(u, in: 0)
+        let t = a.start.map { -$0.timeIntervalSinceNow } ?? 0
+        let ago = t >= 86400 ? "\(Int(t / 86400))d" : t >= 3600 ? "\(Int(t / 3600))h" : t >= 60 ? "\(Int(t / 60))m" : ""
+        what = a.type == 0 ? a.name + (ago.isEmpty ? "" : " – " + ago) : a.summary
+        title = a.details ?? a.name
+        detail = a.state ?? ["Playing", "Streaming", "Listening", "Watching"][safe: Int(a.type)] ?? ""
+        symbol = ["gamecontroller.fill", "dot.radiowaves.left.and.right", "music.note", "play.tv.fill"][safe: Int(a.type)] ?? "sparkles"
+        art.show(a.art, pixels: 96)
+        art.isHidden = a.art == nil
+        setAccessibilityLabel("\(name), \(what)")
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override func layout() { super.layout(); avatar.frame = CGRect(x: 20, y: 14, width: 32, height: 32); art.frame = CGRect(x: 20, y: 66, width: 34, height: 34) }
+
+    override func draw(_ d: NSRect) {
+        let card = NSBezierPath(roundedRect: CGRect(x: 10, y: 4, width: bounds.width - 20, height: 108), xRadius: 14, yRadius: 14)
+        Theme.hover.setFill()
+        card.fill()
+        NSGraphicsContext.saveGraphicsState()
+        card.addClip()
+        (hovering ? Theme.strongFill : Theme.fill).setFill()
+        CGRect(x: 10, y: 4, width: bounds.width - 20, height: 53).fill(using: .sourceOver)
+        NSGraphicsContext.restoreGraphicsState()
+        let w = bounds.width - 64 - 20
+        name.draw(in: CGRect(x: 62, y: 13, width: w - 24, height: 18), Theme.font(-0.5, .semibold), Theme.text)
+        what.draw(in: CGRect(x: 62, y: 31, width: w - 24, height: 16), Theme.font(-2.5), Theme.secondary)
+        Theme.draw(symbol: symbol, in: CGRect(x: bounds.width - 42, y: 20, width: 20, height: 20), size: 13, color: .systemGreen)
+        if art.isHidden { Theme.fill.setFill(); NSBezierPath(roundedRect: CGRect(x: 20, y: 66, width: 34, height: 34), xRadius: 7, yRadius: 7).fill(); Theme.draw(symbol: symbol, in: CGRect(x: 20, y: 66, width: 34, height: 34), size: 14, color: Theme.secondary) }
+        title.draw(in: CGRect(x: 62, y: 66, width: w, height: 18), Theme.font(-1, .medium), Theme.text)
+        detail.draw(in: CGRect(x: 62, y: 84, width: w, height: 16), Theme.font(-2.5), Theme.secondary)
+    }
+}
+
 final class TextCell: HoverCell {
     private var row = InspectorController.Row.loading
     func show(_ r: InspectorController.Row) { row = r; needsDisplay = true; if case .thread(let c) = r { setAccessibilityLabel(c.name) } }
@@ -341,14 +403,14 @@ final class TextCell: HoverCell {
             Theme.fill.setFill()
             NSBezierPath(ovalIn: CGRect(x: 14, y: 6, width: 32, height: 32)).fill()
             NSBezierPath(roundedRect: CGRect(x: 56, y: 17, width: 96, height: 10), xRadius: 5, yRadius: 5).fill()
-        case .text(let t): t.draw(in: CGRect(x: 14, y: 8, width: bounds.width - 28, height: 34), Theme.font(-1), Theme.secondary)
+        case .text(let t): t.draw(in: CGRect(x: 14, y: 8, width: bounds.width - 28, height: 60), Theme.font(-1), Theme.secondary, truncate: .byWordWrapping)
         case .more: "Show more".draw(in: CGRect(x: 14, y: 12, width: bounds.width - 28, height: 18), Theme.font(-1, .medium), .controlAccentColor)
         case .thread(let c):
             background(selected: c.id == s.openChannel, CGRect(x: 7, y: 1, width: bounds.width - 14, height: bounds.height - 2))
             c.name.draw(in: CGRect(x: 14, y: 7, width: bounds.width - 28, height: 18), Theme.font(-0.5, s.isUnread(c) ? .semibold : .medium), Theme.text)
             let info = "\(c.thread?.messageCount ?? 0) messages · " + Theme.ago(max(c.lastMessageID, c.id).date) + (c.thread?.archived ?? false ? " · closed" : "")
             info.draw(in: CGRect(x: 14, y: 26, width: bounds.width - 28, height: 15), Theme.font(-3), Theme.secondary)
-        case .person: break
+        case .person, .activity: break
         }
     }
 }

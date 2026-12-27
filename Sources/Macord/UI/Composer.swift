@@ -83,6 +83,9 @@ final class Composer: NSView, NSTextViewDelegate {
         text.isAutomaticDashSubstitutionEnabled = false
         text.isContinuousSpellCheckingEnabled = UserDefaults.standard.object(forKey: "spelling") as? Bool ?? true
         text.delegate = self
+        // These load language models into the app.
+        text.writingToolsBehavior = .none
+        text.inlinePredictionType = .no
         text.setAccessibilityLabel("Message")
         text.onKey = { [weak self] in self?.key($0) ?? false }
         text.onFiles = { [weak self] in self?.attach($0) }
