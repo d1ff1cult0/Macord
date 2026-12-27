@@ -12,6 +12,7 @@ enum TestConsole {
         }
     }
 
+    private static func last(_ n: Navigator) -> Message? { Store.shared.log(n.channel?.id ?? 0).messages.last }
     private static func say(_ s: String) { print(s); fflush(stdout) }
 
     private static func run(_ c: [String]) {
@@ -36,6 +37,14 @@ enum TestConsole {
         case "appearance": NSApp.appearance = NSAppearance(named: arg == "dark" ? .darkAqua : .aqua)
         case "size": let p = arg.split(separator: "x").compactMap { Double($0) }; if p.count == 2 { n.window.setContentSize(CGSize(width: p[0], height: p[1])) }
         case "reply": if let m = s.log(n.channel?.id ?? 0).messages.last { n.chat.composer.begin(reply: m) }
+        case "edit": if let m = last(n) { Actions.edit(m, arg) }
+        case "delete": if let m = last(n) { Actions.delete(m) }
+        case "react": if let m = last(n) { Actions.toggle(m, Emoji(id: 0, name: arg)) }
+        case "vote": if let m = s.log(n.channel?.id ?? 0).messages.last(where: { $0.extras?.poll != nil }) { Actions.vote(m, [1]) }
+        case "attach": n.chat.composer.attach([URL(fileURLWithPath: arg)])
+        case "poll": if let c = n.channel { Actions.send("", to: c, extra: ["poll": ["question": ["text": arg], "answers": ["Yes", "No"].map { ["poll_media": ["text": $0]] }, "allow_multiselect": false, "duration": 24, "layout_type": 1] as [String: Any]]) }
+        case "last": if let m = last(n) { say("last id=\(m.id) text=\(m.content) edited=\(m.edited != nil) files=\(m.attachments.count) reactions=\(m.reactions.map { "\($0.emoji.name)\($0.count)" }) delivery=\(m.delivery)") }
+        case "rail": s.log(n.channel?.id ?? 0).messages.suffix(4).forEach { say("  \($0.author.name): \($0.content.prefix(60))") }
         case "close": n.window.performClose(nil)
         case "state": say("state guild=\(n.guild) channel=\(n.channel.map { s.title($0) } ?? "-") messages=\(n.channel.map { s.log($0.id).messages.count } ?? 0) bottom=\(n.chat.list.isAtBottom) users=\(s.users.count)")
         default: say("unknown \(name)")

@@ -245,6 +245,8 @@ func picture(_ seed: String, _ w: Int, _ h: Int, round: Bool = false) -> Data {
 
 // MARK: Server
 
+var sent = 5000
+
 final class Connection {
     let c: NWConnection
     var buffer = Data()
@@ -381,6 +383,25 @@ final class Connection {
             return (200, picture(path, min(w, 2400), min(h, 2400)), "image/png")
         }
         let p = path.replacingOccurrences(of: "/api/v9/", with: "").split(separator: "/").map(String.init)
+        if path.hasPrefix("/upload/") { return (200, Data(), "text/plain") }
+        if p.count == 3, p[0] == "channels", p[2] == "attachments", let files = body["files"] as? [Object] {
+            return json(["attachments": files.map { ["id": $0["id"]!, "upload_url": "http://localhost:\(port)/upload/\($0["id"]!)", "upload_filename": "up/\($0["filename"]!)"] as Object }])
+        }
+        if p.count == 6, p[0] == "channels", p[2] == "polls" {
+            for a in body["answer_ids"] as? [String] ?? [] { Connection.dispatch("MESSAGE_POLL_VOTE_ADD", ["user_id": myID, "channel_id": p[1], "message_id": p[3], "answer_id": Int(a)!]) }
+            return empty
+        }
+        if p.count == 1, p[0] == "interactions" {
+            let channel = body["channel_id"] as! String
+            _ = messages(channel)
+            sent += 1
+            var m = message(channel, sent, 0, author: 4)
+            m["content"] = "You ran `\((body["data"] as? Object)?["name"] ?? (body["data"] as? Object)?["custom_id"] ?? "something")`."
+            m["reactions"] = nil; m["poll"] = nil; m["attachments"] = [Any](); m["embeds"] = [Any]()
+            history[channel]!.insert(m, at: 0)
+            Connection.dispatch("MESSAGE_CREATE", m)
+            return empty
+        }
         if p.count >= 3, p[0] == "channels", p[2] == "messages" {
             let channel = p[1]
             var list = messages(channel)
@@ -394,11 +415,25 @@ final class Connection {
                 return json(Array(list.prefix(limit)))
             }
             if p.count == 3, method == "POST" {
-                var m = message(channel, 3, 0, author: 0)
+                sent += 1
+                var m = message(channel, sent, 0, author: 0)
+                m["embeds"] = [Any]()
+                m["attachments"] = (body["attachments"] as? [Object] ?? []).enumerated().map { i, a in
+                    let n = a["filename"] as! String, image = n.hasSuffix(".png") || n.hasSuffix(".jpg")
+                    var o: Object = ["id": String(sent * 100 + i), "filename": n, "size": 48213, "url": "http://localhost:\(port)/cdn/\(n)?w=640&h=400", "proxy_url": "http://localhost:\(port)/cdn/\(n)?w=640&h=400"]
+                    if image { o["width"] = 640; o["height"] = 400; o["content_type"] = "image/png" }
+                    return o
+                }
                 m["content"] = body["content"] ?? ""
                 m["nonce"] = body["nonce"] ?? NSNull()
                 m["reactions"] = nil
                 m["poll"] = nil
+                if var poll = body["poll"] as? Object {
+                    poll["answers"] = (poll["answers"] as! [Object]).enumerated().map { i, a in var a = a; a["answer_id"] = i + 1; return a }
+                    poll["expiry"] = iso(Date(timeIntervalSinceNow: 86400))
+                    poll["results"] = ["is_finalized": false, "answer_counts": [Any]()] as Object
+                    m["poll"] = poll
+                }
                 if let r = body["message_reference"] as? Object, let id = r["message_id"] as? String { m["type"] = 19; m["message_reference"] = r; if var o = list.first(where: { $0["id"] as? String == id }) { o["referenced_message"] = nil; m["referenced_message"] = o } }
                 history[channel]!.insert(m, at: 0)
                 Connection.dispatch("MESSAGE_CREATE", m)
