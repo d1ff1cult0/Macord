@@ -35,6 +35,7 @@ AppKit and Liquid Glass. No browser inside.
 | **Macord**, just opened | **48 MB** | 1 |
 | **Macord**, after visiting a few servers | **52 MB** | 1 |
 | **Macord**, after a lot of scrolling through pictures | **64 MB** | 1 |
+| **Macord**, nine minutes of non-stop new messages | **54–85 MB** | 1 |
 
 With nothing happening, it uses 0.0% CPU.
 
