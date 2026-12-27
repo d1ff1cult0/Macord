@@ -70,6 +70,41 @@ final class MemberList {
     var groups: [(id: String, count: Int)] = []
     var online = 0
     var total = 0
+
+    /// Whether names are missing in these ranges.
+    func isMissing(_ ranges: [[Int]]) -> Bool {
+        let rows = groups.reduce(0) { $0 + $1.count + 1 }
+        return ranges.contains { r in r[0] < rows && (r[0]...min(r[1], rows - 1)).contains { (items[safe: $0] ?? nil) == nil } }
+    }
+
+    /// Discord names a list after who can see the channel: "everyone", or a hash of the exceptions.
+    static func id(of c: Channel, in g: Guild) -> String {
+        let base = g.role(g.id)?.permissions ?? 0, own = c.overwrites.first { $0.id == g.id }
+        let everyone = base & Permission.administrator != 0 || (base & ~(own?.deny ?? 0) | (own?.allow ?? 0)) & Permission.view != 0
+        if everyone { return "everyone" }
+        let parts = c.overwrites.compactMap { o -> String? in o.allow & Permission.view != 0 ? "allow:\(o.id)" : o.deny & Permission.view != 0 ? "deny:\(o.id)" : nil }
+        return String(murmur(parts.sorted().joined(separator: ",")))
+    }
+
+    /// MurmurHash3, the 32-bit version.
+    static func murmur(_ s: String) -> UInt32 {
+        let d = Array(s.utf8)
+        var h: UInt32 = 0
+        func mix(_ k: UInt32) -> UInt32 { let a = k &* 0xCC9E2D51; return (a << 15 | a >> 17) &* 0x1B873593 }
+        var i = 0
+        while i + 4 <= d.count {
+            h ^= mix(UInt32(d[i]) | UInt32(d[i + 1]) << 8 | UInt32(d[i + 2]) << 16 | UInt32(d[i + 3]) << 24)
+            h = (h << 13 | h >> 19) &* 5 &+ 0xE6546B64
+            i += 4
+        }
+        var k: UInt32 = 0
+        for j in (i..<d.count).reversed() { k = k << 8 | UInt32(d[j]) }
+        if i < d.count { h ^= mix(k) }
+        h ^= UInt32(d.count)
+        h = (h ^ h >> 16) &* 0x85EBCA6B
+        h = (h ^ h >> 13) &* 0xC2B2AE35
+        return h ^ h >> 16
+    }
 }
 
 final class Store {
@@ -96,7 +131,7 @@ final class Store {
     private(set) var typing: [Snowflake: [Snowflake: Date]] = [:]
     private(set) var logs: [Snowflake: MessageLog] = [:]
     private var logOrder: [Snowflake] = []
-    private(set) var memberLists: [Snowflake: MemberList] = [:]
+    private(set) var memberLists: [Snowflake: [String: MemberList]] = [:]
     private var settingsProto: [ProtoField] = []
     private(set) var status: Status = .online
     private(set) var customStatus: (text: String, emoji: Emoji?)?
@@ -232,6 +267,7 @@ final class Store {
         presences = [:]
         calls = [:]
         memberLists = [:]
+        subscribed = (0, 0, [])
         channels = [:]
         for g in guilds.values { index(g) }
         for c in privateChannels { channels[c.id] = c }
@@ -788,23 +824,57 @@ final class Store {
     // MARK: Member list
 
     private var subscribed: (guild: Snowflake, channel: Snowflake, ranges: [[Int]]) = (0, 0, [])
+    /// The list that came in for this channel, should it have another ID than we worked out.
+    private var otherList: String?
 
     /// Tells the gateway which server is on screen, so it sends typing, presence and member updates for it.
     func subscribe(_ c: Channel?, ranges: [[Int]] = [[0, 99]]) {
         guard let c, c.guildID != 0 else { return }
         let id = c.type.isThread ? c.parentID : c.id
         if subscribed.guild == c.guildID, subscribed.channel == id, subscribed.ranges == ranges { return }
-        // Only the server on screen keeps its member list.
-        if subscribed.guild != c.guildID { memberLists = [:] } else if subscribed.channel != id { memberLists[c.guildID] = nil }
+        var all: [String: Any] = [:]
+        // Only the server on screen keeps its lists. Say so, or we'd get no names when we come back: Discord sends
+        // them once, and after that only what changes. For the same reason, lists stay while you go through channels.
+        if subscribed.guild != c.guildID {
+            if subscribed.guild != 0 { all[String(subscribed.guild)] = ["channels": [String: Any]()] as [String: Any] }
+            memberLists = [:]
+        }
+        if subscribed.channel != id { otherList = nil }
         subscribed = (c.guildID, id, ranges)
-        gateway.send(37, ["subscriptions": [String(c.guildID): ["typing": true, "activities": true, "threads": true, "channels": [String(id): ranges]] as [String: Any]]])
+        all[String(c.guildID)] = subscription(id, ranges)
+        gateway.send(37, ["subscriptions": all])
+        checkMembers()
+    }
+
+    private func subscription(_ channel: Snowflake, _ ranges: [[Int]]) -> [String: Any] { ["typing": true, "activities": true, "threads": true, "channels": [String(channel): ranges]] }
+
+    /// Names that still aren't there after a while won't come by themselves: let go of the list and ask anew, once.
+    private func checkMembers() {
+        let asked = subscribed
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard let self, self.connection == .connected, asked.guild == self.subscribed.guild, asked.channel == self.subscribed.channel, asked.ranges == self.subscribed.ranges,
+                  let c = self.channels[asked.channel] else { return }
+            if let l = self.memberList(c), !l.isMissing(asked.ranges) { return }
+            Macord.log.notice("member list incomplete, asking again")
+            self.gateway.send(37, ["subscriptions": [String(asked.guild): ["channels": [String: Any]()] as [String: Any]]])
+            self.gateway.send(37, ["subscriptions": [String(asked.guild): self.subscription(asked.channel, asked.ranges)]])
+        }
+    }
+
+    /// Channels that the same people can see share one list.
+    func memberList(_ c: Channel) -> MemberList? {
+        let c = c.type.isThread ? channels[c.parentID] ?? c : c
+        guard let lists = memberLists[c.guildID], let g = guilds[c.guildID] else { return nil }
+        return lists[MemberList.id(of: c, in: g)] ?? otherList.flatMap { lists[$0] }
     }
 
     private func updateMemberList(_ d: JSON) {
-        let gid = d["guild_id"].id
+        let gid = d["guild_id"].id, id = d["id"].text
         guard let g = guilds[gid], gid == subscribed.guild else { return }
-        let list: MemberList
-        if let l = memberLists[gid], l.id == d["id"].text { list = l } else { list = MemberList(); list.id = d["id"].text; memberLists[gid] = list }
+        if let c = channels[subscribed.channel], MemberList.id(of: c, in: g) != id { otherList = id }
+        let list = memberLists[gid]?[id] ?? MemberList()
+        list.id = id
+        memberLists[gid, default: [:]][id] = list
         list.online = d["online_count"].int ?? 0
         list.total = d["member_count"].int ?? 0
         list.groups = d["groups"].map { ($0["id"].text, $0["count"].int ?? 0) }
@@ -1211,7 +1281,7 @@ final class Store {
                 if let u = m.extras?.commandUser { keep.insert(u.id) }
             }
         }
-        for l in memberLists.values { for case .member(let id)? in l.items { keep.insert(id) } }
+        for l in memberLists.values.flatMap(\.values) { for case .member(let id)? in l.items { keep.insert(id) } }
         guard users.count > keep.count + 200 else { return }
         users = users.filter { keep.contains($0.key) }
         presences = presences.filter { keep.contains($0.key) }

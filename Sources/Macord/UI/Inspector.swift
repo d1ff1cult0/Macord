@@ -237,7 +237,7 @@ final class InspectorController: NSViewController, NSTableViewDataSource, NSTabl
         if c.guildID == 0 {
             heading.stringValue = c.type == .dm ? "" : "\(c.recipients.count + 1) members"
             out = (c.recipients + [s.me.id]).map(Row.person)
-        } else if let l = s.memberLists[c.guildID], !l.groups.isEmpty {
+        } else if let l = s.memberList(c), !l.groups.isEmpty {
             heading.stringValue = "\(l.total.formatted()) members · \(l.online.formatted()) online"
             let g = s.guilds[c.guildID]
             let count = l.groups.reduce(0) { $0 + $1.count + 1 }

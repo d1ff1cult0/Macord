@@ -25,6 +25,8 @@ enum SelfTest {
         check(j["id"].id == 123456789012345678, "snowflakes")
         check(!j["n"].exists && j["t"].bool && !j["zz"].exists, "null, true and missing")
 
+        check(MemberList.murmur("") == 0 && MemberList.murmur("test") == 0xBA6B_D213 && MemberList.murmur("hello") == 0x248B_FA47 && MemberList.murmur("The quick brown fox jumps over the lazy dog") == 0x2E4F_F723, "member list hashes")
+
         print("Emoji")
         check(Twemoji.url("🔥").hasSuffix("/1f525.png") && Twemoji.url("❤️").hasSuffix("/2764.png") && Twemoji.url("🏳️‍🌈").hasSuffix("/1f3f3-fe0f-200d-1f308.png"), "file names")
         check("🔥".first!.isEmoji && "1️⃣".first!.isEmoji && !"1".first!.isEmoji && !"é".first!.isEmoji, "what counts as one")
