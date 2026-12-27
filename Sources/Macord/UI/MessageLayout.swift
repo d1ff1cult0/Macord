@@ -130,7 +130,6 @@ struct RowBuilder {
     }
 
     private mutating func reply(_ m: Message) {
-        let bar = NSColor.tertiaryLabelColor
         if m.type == 19 {
             let r = CGRect(x: x, y: y, width: room, height: 18)
             l.symbols.append(.init(name: "arrow.turn.up.right", rect: CGRect(x: x - 30, y: y + 2, width: 22, height: 16), size: 10, color: Theme.secondary))

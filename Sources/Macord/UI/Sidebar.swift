@@ -615,7 +615,11 @@ final class UserPanel: NSView {
         guard s.isReady, let me = s.me else { name.stringValue = s.connection == .idle ? "Offline" : "Connecting…"; detail.stringValue = ""; return }
         name.stringValue = me.name
         avatar.show(me, status: s.status)
-        let custom = s.customStatus.map { ($0.emoji.map { $0.id == 0 ? $0.name + " " : "" } ?? "") + $0.text } ?? ""
+        var custom = ""
+        if let c = s.customStatus {
+            if let e = c.emoji, e.id == 0 { custom = e.name + " " }
+            custom += c.text
+        }
         detail.stringValue = s.connection != .connected ? "Reconnecting…" : custom.isEmpty ? s.status.label : custom
         mic.set(v.muted ? "mic.slash.fill" : "mic.fill", v.muted ? "Unmute" : "Mute", tint: v.muted ? Theme.danger : Theme.secondary, size: 13)
         ears.set(v.deafened ? "headphones.slash" : "headphones", v.deafened ? "Undeafen" : "Deafen", tint: v.deafened ? Theme.danger : Theme.secondary, size: 13)
