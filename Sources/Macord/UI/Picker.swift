@@ -8,7 +8,7 @@ final class Picker: NSViewController, NSTableViewDataSource, NSTableViewDelegate
 
     enum Row { case header(String), emoji([(Emoji, String)]), stickers([Sticker]), gifs([GIF]), categories([(String, String)]) }
 
-    private static weak var current: NSPopover?
+    private(set) static weak var current: NSPopover?
 
     static func show(_ tab: Tab, for c: Channel, from v: NSView, rect: CGRect? = nil, only: Bool = false, _ then: @escaping (Pick) -> Void) {
         current?.close()
@@ -171,7 +171,7 @@ final class Picker: NSViewController, NSTableViewDataSource, NSTableViewDelegate
         if q.isEmpty {
             API.shared.get("/gifs/trending", ["provider": "tenor", "locale": Client.locale, "media_format": "mp4"]) { [weak self] res in
                 guard let self, self.request == r, self.tab == .gifs else { return }
-                let c = res.json["categories"].map { ($0["name"].text, $0["src"].text) }
+                let c = res.json["categories"].map { ($0["name"].text, Picker.full($0["src"].text)) }
                 self.rows = c.isEmpty ? [.header(res.ok ? "Type to search" : res.problem)] : stride(from: 0, to: c.count, by: 2).map { .categories(Array(c[$0..<min($0 + 2, c.count)])) }
                 self.table.reloadData()
             }
@@ -179,7 +179,7 @@ final class Picker: NSViewController, NSTableViewDataSource, NSTableViewDelegate
         }
         API.shared.get("/gifs/search", ["q": q, "provider": "tenor", "locale": Client.locale, "media_format": "mp4"]) { [weak self] res in
             guard let self, self.request == r, self.tab == .gifs else { return }
-            let l = res.json.map { GIF(url: $0["url"].text, preview: $0["preview"].string ?? $0["gif_src"].text, video: $0["src"].text, width: $0["width"].int ?? 200, height: $0["height"].int ?? 200) }
+            let l = res.json.map { GIF(url: $0["url"].text, preview: Picker.full($0["preview"].string ?? $0["gif_src"].text), video: Picker.full($0["src"].text), width: $0["width"].int ?? 200, height: $0["height"].int ?? 200) }
             self.rows = l.isEmpty ? [.header(res.ok ? "Nothing found" : res.problem)] : stride(from: 0, to: l.count, by: 2).map { .gifs(Array(l[$0..<min($0 + 2, l.count)])) }
             self.table.reloadData()
         }
@@ -192,6 +192,10 @@ final class Picker: NSViewController, NSTableViewDataSource, NSTableViewDelegate
         popover.close()
         then(p)
     }
+
+    /// GIFs come as video these days, and so do their previews.
+    static func isClip(_ u: String) -> Bool { let p = (u.split(separator: "?").first ?? "").lowercased(); return p.hasSuffix(".mp4") || p.hasSuffix(".webm") || p.hasSuffix(".mov") }
+    private static func full(_ u: String) -> String { u.hasPrefix("//") ? "https:" + u : u }
 
     func search(_ s: String) { search.stringValue = s; reload() }
     func hover(_ s: String) { hint.stringValue = s }
@@ -213,13 +217,18 @@ private final class PickerRow: NSView {
     private var row = Picker.Row.header("")
     private var layers: [ImageLayer] = []
     private var hover = -1
-    private var motion: MotionLayer?
+    private var clips: [Int: MotionLayer] = [:]
+    private let captions = Captions()
 
     init(_ p: Picker) {
         picker = p
         super.init(frame: .zero)
         identifier = PickerRow.id
         wantsLayer = true
+        captions.wantsLayer = true
+        captions.layer!.zPosition = 1
+        captions.isHidden = true
+        addSubview(captions)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -232,14 +241,14 @@ private final class PickerRow: NSView {
     func show(_ r: Picker.Row) {
         row = r
         hover = -1
-        motion?.stop(); motion?.removeFromSuperlayer(); motion = nil
+        stopClips()
         var urls: [(String?, Int)] = []
         switch r {
         case .header: break
         case .emoji(let l): urls = l.map { ($0.0.id == 0 ? $0.0.picture() : CDN.emoji($0.0.id), 48) }
         case .stickers(let l): urls = l.map { (CDN.sticker($0, pixels: 160), 160) }
-        case .gifs(let l): urls = l.map { ($0.preview, 380) }
-        case .categories(let l): urls = l.map { ($0.1.hasSuffix(".mp4") ? nil : $0.1, 380) }
+        case .gifs(let l): urls = l.map { (Picker.isClip($0.preview) || $0.preview.isEmpty ? nil : $0.preview, 380) }
+        case .categories(let l): urls = l.map { (Picker.isClip($0.1) || $0.1.isEmpty ? nil : $0.1, 380) }
         }
         while layers.count < urls.count { let x = ImageLayer(); layer!.addSublayer(x); layers.append(x) }
         for (i, x) in layers.enumerated() {
@@ -249,11 +258,42 @@ private final class PickerRow: NSView {
             x.contentsGravity = columns == 2 ? .resizeAspectFill : .resizeAspect
             x.show(u, pixels: urls[i].1)
         }
+        if case .categories(let l) = r { captions.list = l.indices.map { (l[$0].0, cell($0).insetBy(dx: 2, dy: 2)) }; captions.isHidden = false } else { captions.isHidden = true }
+        if window != nil { startClips() }
         needsLayout = true
         needsDisplay = true
     }
 
-    override func layout() { super.layout(); for (i, x) in layers.enumerated() where i < count { x.frame = columns == 9 ? cell(i).insetBy(dx: 4, dy: 4) : cell(i).insetBy(dx: 2, dy: 2) } }
+    /// Everything on screen moves, as you'd expect from GIFs. Rows that scroll away or close let go of their players.
+    private func startClips() {
+        guard clips.isEmpty else { return }
+        var urls: [String] = []
+        switch row {
+        case .gifs(let l): urls = l.map { $0.video.isEmpty ? $0.preview : $0.video }
+        case .categories(let l): urls = l.map(\.1)
+        default: return
+        }
+        for (i, u) in urls.enumerated() where Picker.isClip(u) {
+            let m = MotionLayer(u, still: true)
+            m.cornerRadius = 8
+            layer!.addSublayer(m)
+            clips[i] = m
+        }
+        needsLayout = true
+    }
+    private func stopClips() { clips.values.forEach { $0.stop(); $0.removeFromSuperlayer() }; clips = [:] }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { stopClips() } else { startClips() } }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (i, x) in layers.enumerated() where i < count { x.frame = columns == 9 ? cell(i).insetBy(dx: 4, dy: 4) : cell(i).insetBy(dx: 2, dy: 2) }
+        for (i, m) in clips { m.frame = cell(i).insetBy(dx: 2, dy: 2) }
+        captions.frame = bounds
+        if case .categories(let l) = row { captions.list = l.indices.map { (l[$0].0, cell($0).insetBy(dx: 2, dy: 2)) } }
+        CATransaction.commit()
+    }
 
     override func draw(_ d: NSRect) {
         if hover >= 0, hover < count { Theme.strongFill.setFill(); NSBezierPath(roundedRect: cell(hover), xRadius: 9, yRadius: 9).fill() }
@@ -261,11 +301,7 @@ private final class PickerRow: NSView {
         case .header(let s): s.draw(in: CGRect(x: 2, y: 7, width: bounds.width - 10, height: 16), Theme.font(-2, .semibold), Theme.secondary)
         case .emoji(let l): for (i, e) in l.enumerated() where e.0.picture() == nil { e.0.name.draw(in: cell(i).insetBy(dx: -4, dy: 1), .systemFont(ofSize: 25), Theme.text, align: .center) }
         case .categories(let l):
-            for (i, c) in l.enumerated() {
-                Theme.fill.setFill()
-                NSBezierPath(roundedRect: cell(i).insetBy(dx: 2, dy: 2), xRadius: 10, yRadius: 10).fill()
-                c.0.draw(in: CGRect(x: cell(i).minX, y: cell(i).midY - 9, width: cell(i).width, height: 20), Theme.font(0, .semibold), Theme.text, align: .center)
-            }
+            for i in l.indices { Theme.fill.setFill(); NSBezierPath(roundedRect: cell(i).insetBy(dx: 2, dy: 2), xRadius: 8, yRadius: 8).fill() }
         default: break
         }
     }
@@ -277,22 +313,14 @@ private final class PickerRow: NSView {
         guard i != hover else { return }
         hover = i
         needsDisplay = true
-        motion?.stop(); motion?.removeFromSuperlayer(); motion = nil
         guard i >= 0 else { return }
         switch row {
         case .emoji(let l): picker.hover(l[i].1.isEmpty ? "" : ":\(l[i].1):")
         case .stickers(let l): picker.hover(l[i].name)
-        case .gifs(let l) where Animator.enabled:
-            let m = MotionLayer(l[i].video)
-            m.frame = cell(i).insetBy(dx: 2, dy: 2)
-            m.cornerRadius = 8
-            m.masksToBounds = true
-            layer!.addSublayer(m)
-            motion = m
         default: break
         }
     }
-    override func mouseExited(with e: NSEvent) { hover = -1; motion?.stop(); motion?.removeFromSuperlayer(); motion = nil; needsDisplay = true }
+    override func mouseExited(with e: NSEvent) { hover = -1; needsDisplay = true }
     override func mouseDown(with e: NSEvent) {
         let i = index(e)
         guard i >= 0 else { return }
@@ -302,6 +330,20 @@ private final class PickerRow: NSView {
         case .stickers(let l): picker.choose(.sticker(l[i]))
         case .gifs(let l): picker.choose(.gif(l[i].url))
         case .categories(let l): picker.search(l[i].0)
+        }
+    }
+}
+
+/// The names over the GIF categories.
+private final class Captions: NSView {
+    var list: [(String, CGRect)] = [] { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ p: NSPoint) -> NSView? { nil }
+    override func draw(_ d: NSRect) {
+        for (s, r) in list {
+            NSColor.black.withAlphaComponent(0.45).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8).fill()
+            s.draw(in: CGRect(x: r.minX + 6, y: r.midY - 9, width: r.width - 12, height: 20), Theme.font(0, .semibold), .white, align: .center)
         }
     }
 }

@@ -91,17 +91,17 @@ final class FriendsController: NSViewController, NSTableViewDataSource, NSTableV
 
 private final class FriendCell: HoverCell {
     private let avatar = AvatarView()
-    private let buttons = NSStackView()
+    private var buttons: [IconButton] = []
     private var name = "", detail = "", badge: String?, playing = false
-    override init(_ id: String) { super.init(id); addSubview(avatar); addSubview(buttons); buttons.spacing = 6 }
+    override init(_ id: String) { super.init(id); addSubview(avatar) }
     required init?(coder: NSCoder) { fatalError() }
 
     private func add(_ i: String, _ t: String, _ f: @escaping () -> Void) {
         let b = IconButton(i, t, size: 15, f)
-        b.widthAnchor.constraint(equalToConstant: 36).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        buttons.addArrangedSubview(b)
+        buttons.append(b)
+        addSubview(b)
     }
+    private func clear() { buttons.forEach { $0.removeFromSuperview() }; buttons = [] }
 
     func show(request id: Snowflake) {
         let s = Store.shared
@@ -111,7 +111,7 @@ private final class FriendCell: HoverCell {
         detail = "Wants to message you"
         badge = nil
         playing = false
-        buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        clear()
         add("checkmark", "Accept") { API.shared.put("/channels/\(id)/recipients/@me", ["consent_status": 2]) { if $0.ok { c.isRequest = false; c.spam = false; s.emit(.privateChannels); Navigator.shared?.open(c) } else { Alert.show("Couldn't accept", $0.problem) } } }
         add("xmark", "Ignore") { API.shared.delete("/channels/\(id)/recipients/@me") { if !$0.ok { Alert.show("That didn't work", $0.problem) } } }
         needsLayout = true
@@ -128,7 +128,7 @@ private final class FriendCell: HoverCell {
         let p = s.presences[id]
         detail = r == .incoming ? "Wants to be friends · \(u.tag)" : r == .outgoing ? "Request sent · \(u.tag)" : r == .blocked ? "Blocked · \(u.tag)" : p?.summary ?? s.status(of: id).label
         playing = r == .friend && p?.custom?.state == nil && p?.activities.contains { $0.type != 4 } ?? false
-        buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        clear()
         switch r {
         case .friend: add("bubble.left.fill", "Message") { Actions.openDM(id) { Navigator.shared?.open($0) } }
         case .incoming: add("checkmark", "Accept") { Actions.befriend(id) }; add("xmark", "Ignore") { Actions.unfriend(id) }
@@ -136,7 +136,7 @@ private final class FriendCell: HoverCell {
         case .blocked: add("hand.raised.slash", "Unblock") { Actions.unfriend(id) }
         default: break
         }
-        add("ellipsis", "More") { [weak self] in if let v = self?.buttons.arrangedSubviews.last { Menus.user(u, guild: 0, voice: nil).popUp(positioning: nil, at: CGPoint(x: 0, y: 36), in: v) } }
+        add("ellipsis", "More") { [weak self] in if let v = self?.buttons.last { Menus.user(u, guild: 0, voice: nil).popUp(positioning: nil, at: CGPoint(x: 0, y: 36), in: v) } }
         setAccessibilityLabel("\(name), \(detail)")
         needsLayout = true
         needsDisplay = true
@@ -144,8 +144,7 @@ private final class FriendCell: HoverCell {
     override func layout() {
         super.layout()
         avatar.frame = CGRect(x: 12, y: 12, width: 34, height: 34)
-        let w = CGFloat(buttons.arrangedSubviews.count) * 42 - 6
-        buttons.frame = CGRect(x: bounds.width - w - 12, y: 11, width: w, height: 36)
+        for (i, b) in buttons.reversed().enumerated() { b.frame = CGRect(x: bounds.width - 48 - CGFloat(i) * 42, y: 11, width: 36, height: 36) }
     }
     override func draw(_ d: NSRect) {
         NSColor.separatorColor.setFill()

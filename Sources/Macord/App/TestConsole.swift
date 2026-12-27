@@ -67,6 +67,15 @@ enum TestConsole {
         case "watch": if let c = n.channel, let p = s.occupants(c).first(where: { $0.state.stream }) { Voice.shared.watch(p.user.id) }
         case "call": guard let c = n.channel else { say("call no channel"); return }; let v = Voice.shared; say("call state=\(v.stateText) private=\(v.isPrivate) speaking=\(s.occupants(c).filter { v.isSpeaking($0.user.id) }.count) cameras=\(v.cameras.count)")
         case "close": n.window.performClose(nil)
+        case "clips":
+            func find(_ l: CALayer) -> [MotionLayer] { (l as? MotionLayer).map { [$0] } ?? (l.sublayers ?? []).flatMap(find) }
+            let c = (Picker.current?.contentViewController?.view.layer).map(find) ?? []
+            say("clips \(c.count): " + c.map(\.testState).joined(separator: " "))
+        case "wake": NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        case "gif": (Picker.current?.contentViewController as? Picker)?.search(arg)
+        case "members":
+            let l = n.channel.flatMap { s.memberList($0) }
+            say("members names=\(l?.items.filter { $0 != nil }.count ?? 0) online=\(l?.online ?? 0) list=\(l?.id ?? "-")")
         case "state": say("state guild=\(n.guild) channel=\(n.channel.map { s.title($0) } ?? "-") messages=\(n.channel.map { s.log($0.id).messages.count } ?? 0) bottom=\(n.chat.list.isAtBottom) users=\(s.users.count)")
         default: say("unknown \(name)")
         }

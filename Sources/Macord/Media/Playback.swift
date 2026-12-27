@@ -7,11 +7,12 @@ final class MotionLayer: CALayer {
     private var video: AVPlayerLayer?
     private var tokens: [NSObjectProtocol] = []
 
-    init(_ url: String) {
+    /// `still` shows the first frame when animations are off, for clips that have no picture to stand in.
+    init(_ url: String, still: Bool = false) {
         super.init()
         masksToBounds = true
         cornerCurve = .continuous
-        guard Animator.enabled, let u = URL(string: url) else { return }
+        guard Animator.enabled || still, let u = URL(string: url) else { return }
         let item = AVPlayerItem(url: u)
         item.preferredForwardBufferDuration = 2
         let p = AVPlayer(playerItem: item)
@@ -25,15 +26,19 @@ final class MotionLayer: CALayer {
         addSublayer(v)
         let nc = NotificationCenter.default
         tokens = [
-            nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak p] _ in p?.seek(to: .zero); p?.play() },
+            nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak p] _ in p?.seek(to: .zero); if Animator.enabled { p?.play() } },
             nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak p] _ in p?.pause() },
-            nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak p] _ in p?.play() },
+            nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak p] _ in if Animator.enabled { p?.play() } },
         ]
-        if NSApp.isActive { p.play() }
+        if NSApp.isActive, Animator.enabled { p.play() }
     }
     override init(layer: Any) { super.init(layer: layer) }
     required init?(coder: NSCoder) { fatalError() }
     override func layoutSublayers() { super.layoutSublayers(); video?.frame = bounds }
+
+    #if DEBUG
+    var testState: String { String(format: "%@@%.1fs", video?.isReadyForDisplay ?? false ? "ready" : "empty", player?.currentTime().seconds ?? -1) }
+    #endif
 
     func stop() {
         tokens.forEach(NotificationCenter.default.removeObserver)

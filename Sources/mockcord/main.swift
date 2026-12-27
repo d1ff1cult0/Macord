@@ -6,6 +6,7 @@
 // It speaks enough of the REST API and gateway for the whole UI to work, with made-up people and
 // servers. The default size is a deliberately heavy account.
 import AppKit
+import AVFoundation
 import CryptoKit
 import Network
 import zlib
@@ -288,6 +289,38 @@ final class Phone {
     }
 }
 
+/// Two seconds of moving colour, as MP4, for GIFs.
+private var made: Data?
+func clip() -> Data {
+    if let made { return made }
+    let u = FileManager.default.temporaryDirectory.appendingPathComponent("mockcord.mp4")
+    try? FileManager.default.removeItem(at: u)
+    let w = try! AVAssetWriter(url: u, fileType: .mp4)
+    w.shouldOptimizeForNetworkUse = true
+    let i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 214])
+    let a = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 214])
+    w.add(i)
+    w.startWriting()
+    w.startSession(atSourceTime: .zero)
+    for f in 0..<40 {
+        while !i.isReadyForMoreMediaData { usleep(1000) }
+        var b: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, a.pixelBufferPool!, &b)
+        CVPixelBufferLockBaseAddress(b!, [])
+        let g = CGContext(data: CVPixelBufferGetBaseAddress(b!), width: 320, height: 214, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b!), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        g.setFillColor(CGColor(red: 0.15, green: 0.4, blue: 0.45, alpha: 1)); g.fill(CGRect(x: 0, y: 0, width: 320, height: 214))
+        g.setFillColor(CGColor(red: 1, green: 0.65, blue: 0.4, alpha: 1)); g.fillEllipse(in: CGRect(x: CGFloat(f) * 6, y: 70, width: 70, height: 70))
+        CVPixelBufferUnlockBaseAddress(b!, [])
+        a.append(b!, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: 20))
+    }
+    i.markAsFinished()
+    let done = DispatchSemaphore(value: 0)
+    w.finishWriting { done.signal() }
+    done.wait()
+    made = try! Data(contentsOf: u)
+    return made!
+}
+
 final class Connection {
     let c: NWConnection
     var buffer = Data()
@@ -337,6 +370,13 @@ final class Connection {
             c.send(content: Data("HTTP/1.1 \(status) OK\r\nContent-Type: application/json\r\nContent-Length: \(data.count)\r\n\r\n".utf8) + data, completion: .idempotent)
             return
         }
+        if url.path.hasSuffix(".mp4") {
+            // Players ask for pieces.
+            let all = clip(), r = (headers["range"] ?? "bytes=0-").dropFirst(6).split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+            let a = r.first.flatMap { $0 } ?? 0, b = min(r.count > 1 ? r[1] ?? all.count - 1 : all.count - 1, all.count - 1), part = all.subdata(in: a..<b + 1)
+            c.send(content: Data("HTTP/1.1 206 Partial\r\nContent-Type: video/mp4\r\nAccept-Ranges: bytes\r\nContent-Range: bytes \(a)-\(b)/\(all.count)\r\nContent-Length: \(part.count)\r\n\r\n".utf8) + part, completion: .idempotent)
+            return
+        }
         let (status, data, type) = route(first[0], url.path, query, (try? JSONSerialization.jsonObject(with: body)) as? Object ?? [:])
         c.send(content: Data("HTTP/1.1 \(status) OK\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\n\r\n".utf8) + data, completion: .idempotent)
         if !buffer.isEmpty { self.http() }
@@ -363,6 +403,7 @@ final class Connection {
     }
 
     private static var renewed = false
+    private var listed: [String: [[Int]]] = [:]
     private var phone: Phone?
 
     func text(_ d: Object) {
@@ -444,15 +485,20 @@ final class Connection {
             }.prefix(100)
             send(op: 0, ["guild_id": gid, "members": found.map { member($0, gid) }, "chunk_index": 0, "chunk_count": 1] as Object, event: "GUILD_MEMBERS_CHUNK")
         case 37:
-            guard let subs = d["subscriptions"] as? [String: Object], let (gid, s) = subs.first, let ranges = (s["channels"] as? [String: [[Int]]])?.values.first else { return }
+            for (gid, s) in d["subscriptions"] as? [String: Object] ?? [:] {
+            // Like Discord: who already has a part of a list only hears about changes. All channels here share one list.
+            guard let ranges = (s["channels"] as? [String: [[Int]]])?.values.first else { listed[gid] = nil; continue }
+            let new = ranges.filter { r in !(listed[gid] ?? []).contains(r) }
+            listed[gid] = ranges
             var items: [Object] = []
             let crew: [Int] = users.indices.filter { (i: Int) -> Bool in i % 5 == 0 && i < 100 }
             let online: [Int] = users.indices.filter { (i: Int) -> Bool in i % 5 != 0 && i < 330 }
             let role = String(UInt64(gid)! + 1)
             items.append(["group": ["id": role, "count": crew.count]]); items += crew.map { ["member": member($0, gid)] }
             items.append(["group": ["id": "online", "count": online.count]]); items += online.map { ["member": member($0, gid)] }
-            let ops: [Object] = ranges.compactMap { r in r[0] < items.count ? ["op": "SYNC", "range": r, "items": Array(items[r[0]..<min(r[1] + 1, items.count)])] : nil }
+            let ops: [Object] = new.compactMap { r in r[0] < items.count ? ["op": "SYNC", "range": r, "items": Array(items[r[0]..<min(r[1] + 1, items.count)])] : nil }
             send(op: 0, ["guild_id": gid, "id": "everyone", "member_count": 4821, "online_count": crew.count + online.count, "groups": [["id": role, "count": crew.count], ["id": "online", "count": online.count]], "ops": ops] as Object, event: "GUILD_MEMBER_LIST_UPDATE")
+            }
         default: break
         }
     }
@@ -549,8 +595,8 @@ final class Connection {
         if p.count >= 3, p[0] == "users", p[2] == "profile", let u = users.first(where: { $0["id"] as? String == p[1] }) {
             return json(["user": u, "user_profile": ["bio": "Coffee, maps and small programs.", "pronouns": "", "accent_color": 0x5AC8FA], "mutual_guilds": guilds.prefix(3).map { ["id": $0["id"]!, "nick": NSNull()] as Object }, "mutual_friends_count": 4, "connected_accounts": [["type": "github", "name": u["username"]!, "verified": true]]] as Object)
         }
-        if path.hasSuffix("/gifs/trending") { return json(["categories": [["name": "wave", "src": "http://localhost:\(port)/cdn/g1.png"], ["name": "yes", "src": "http://localhost:\(port)/cdn/g2.png"]]] as Object) }
-        if path.hasSuffix("/gifs/search") || path.hasSuffix("/gifs/trending-gifs") { return json((0..<12).map { ["id": "\($0)", "url": "http://localhost:\(port)/cdn/g\($0).png", "gif_src": "http://localhost:\(port)/cdn/g\($0).png?w=300&h=200", "preview": "http://localhost:\(port)/cdn/g\($0).png?w=300&h=200", "src": "", "width": 300, "height": 200, "title": ""] as Object }) }
+        if path.hasSuffix("/gifs/trending") { return json(["categories": [["name": "wave", "src": "http://localhost:\(port)/cdn/g1.mp4"], ["name": "yes", "src": "http://localhost:\(port)/cdn/g2.png"]]] as Object) }
+        if path.hasSuffix("/gifs/search") || path.hasSuffix("/gifs/trending-gifs") { return json((0..<12).map { ["id": "\($0)", "url": "http://localhost:\(port)/cdn/g\($0).png", "gif_src": "http://localhost:\(port)/cdn/g\($0).png?w=300&h=200", "preview": "http://localhost:\(port)/cdn/g\($0).mp4", "src": "http://localhost:\(port)/cdn/g\($0).mp4", "width": 300, "height": 200, "title": ""] as Object }) }
         if path.contains("sticker-packs") { return json(["sticker_packs": [Any]()]) }
         if path.contains("application-command-index") { return json(["applications": [["id": "900", "name": "Pipeline", "icon": NSNull()]], "application_commands": [["id": "901", "application_id": "900", "version": "1", "type": 1, "name": "build", "description": "Start a build", "options": [["type": 3, "name": "branch", "description": "Which branch", "required": true]]], ["id": "902", "application_id": "900", "version": "1", "type": 1, "name": "status", "description": "Show what's running"]]] as Object) }
         if path.hasSuffix("/mentions") { return json(messages(channelInfo.keys.sorted()[0]).prefix(5).map { $0 }) }
