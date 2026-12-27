@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleExecutable</key><string>Macord</string>
+	<key>CFBundleIconFile</key><string>Macord</string>
+	<key>CFBundleIdentifier</key><string>io.github.d1ff1cult0.macord</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>Macord</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>@VERSION@</string>
+	<key>CFBundleVersion</key><string>@VERSION@</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.social-networking</string>
+	<key>LSEnvironment</key>
+	<dict><key>MallocSpaceEfficient</key><string>1</string></dict>
+	<key>LSMinimumSystemVersion</key><string>26.0</string>
+	<key>NSCameraUsageDescription</key><string>So others can see you when you turn on your camera in a call.</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSMicrophoneUsageDescription</key><string>So others can hear you in calls, and for voice messages.</string>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>To write out voice messages, on this Mac.</string>
+</dict>
+</plist>
