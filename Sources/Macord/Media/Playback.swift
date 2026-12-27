@@ -36,9 +36,8 @@ final class MotionLayer: CALayer {
     required init?(coder: NSCoder) { fatalError() }
     override func layoutSublayers() { super.layoutSublayers(); video?.frame = bounds }
 
-    #if DEBUG
+    /// For the test console.
     var testState: String { String(format: "%@@%.1fs", video?.isReadyForDisplay ?? false ? "ready" : "empty", player?.currentTime().seconds ?? -1) }
-    #endif
 
     func stop() {
         tokens.forEach(NotificationCenter.default.removeObserver)
